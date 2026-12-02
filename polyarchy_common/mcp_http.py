@@ -39,6 +39,11 @@ from polyarchy_common.logsetup import get_logger
 #   共有＝計算は torch が GIL を外して並ぶ）。確かめ方＝各サービスの eval/concurrency（同時に流しても 1 本ずつと結果が同じ）。
 #   プロセスを分ける形は採らない（速さは同じで、メモリがプロセスの数だけ要る＝開発機の実測）。
 # - 要求ごとの値（利用者ハッシュ・経路のラベル＝contextvar）は、スレッドへ写されて届く＝捕捉ログは欠けない。
+# - ツールを動かすスレッドは、同時の数だけ作って持ち続ける（2026-12-02・B52・名前は TOOL_THREAD_PREFIX で始まる）。anyio の作業
+#   スレッド（to_thread）は空いて 10 秒たつと次の呼び出しで止められ、同時の呼び出しのたびに新しいスレッドが作られていた＝分かち書きの
+#   解析器（スレッドごと）が辞書の写しをスレッドの終わった後も手放さず、メモリが使うほど増えた。使い捨てのスレッドに戻さない。
+# - 枠（同時の数）は、スレッドでの実行が本当に終わったときに空ける＝利用側が切っても（anyio の取り消しでも asyncio の取り消しでも）、
+#   動いている呼び出しの数が同時の数を超えない。切られた呼び出しの TOOL の行も、実行が終わったときに出る。
 # - 捌ききれない呼び出しは黙って並べない：並びすぎ（MCP_TOOL_QUEUE_MAX）・待ちすぎ（MCP_TOOL_WAIT_SECONDS）は、エラーの結果で
 #   「混んでいる・実行していない」と返す。「該当なし」（found=false・results 空）と形を分ける＝利用側の LLM が「無い」と読まない。
 #   既定値は暫定（箱での実測で決め直す＝同計画 §7）。断った回数はログの目印 `tool_busy=` で数える（observability.tf のフィルタと
@@ -53,6 +58,7 @@ BUSY_MESSAGE = (BUSY_MARK + " いま混み合っていて、この呼び出し�
                 "30 秒ほどおいて同じ呼び出しをやり直すか、混雑していることを利用者に伝えてください。"
                 "ほかの情報源で代わりに埋めないでください。")
 TOOL_QUEUE_MAX_DEFAULT, TOOL_WAIT_SECONDS_DEFAULT = 20, 45.0
+TOOL_THREAD_PREFIX = "polyarchy-tool"
 
 
 class ToolBusy(ToolError):
@@ -78,9 +84,15 @@ def offload_tools(mcp, *, enabled: bool = True, concurrency: int = 1, queue_max:
                     return _fn(**kwargs)
                 tool.fn, tool.is_async = functools.wraps(fn)(on_loop), True
         return []
+    import asyncio
+    import contextvars
+    from concurrent.futures import ThreadPoolExecutor
+
     import anyio
     log = get_logger(logger_name)
     state = {"gate": None, "waiting": 0}
+    # 持ち続けるスレッド（数は枠と同じ＝枠を得た呼び出しは空いたスレッドですぐ動く。スレッドは要るときに作られ、プロセスの終わりまで残る）
+    workers = ThreadPoolExecutor(max_workers=max(1, int(concurrency)), thread_name_prefix=TOOL_THREAD_PREFIX)
 
     def busy(name: str, why: str):
         log.warning("混雑で断った [tool_busy=%s] tool=%s waiting=%d", why, name, state["waiting"])
@@ -109,12 +121,29 @@ def offload_tools(mcp, *, enabled: bool = True, concurrency: int = 1, queue_max:
                 if not got:
                     busy(name, "wait")
             started = time.monotonic()
-            try:                                   # 利用側が切れても、スレッドの実行が終わるまで枠を空けない（同時の数を保つ）
-                return await anyio.to_thread.run_sync(functools.partial(fn, **kwargs))
-            finally:
+            loop = asyncio.get_running_loop()      # 待受は asyncio の上（uvicorn・stdio の anyio.run の既定）
+
+            def finished():                        # イベントループの上で：枠を空けて 1 行
                 gate.release()
                 log.info("TOOL %s wait_ms %d run_ms %d queue %d", name, (started - arrived) * 1000,
                          (time.monotonic() - started) * 1000, queue)
+
+            def on_done(_job):                     # スレッドの実行が終わったとき（スレッドの側から呼ばれる）
+                try:
+                    loop.call_soon_threadsafe(finished)
+                except RuntimeError:               # ループが閉じた後（プロセスの終わり）＝空ける枠も無い
+                    pass
+
+            try:                                   # 要求ごとの値をスレッドへ写す（anyio.to_thread と同じ）
+                job = workers.submit(contextvars.copy_context().run, functools.partial(fn, **kwargs))
+            except BaseException:
+                gate.release()
+                raise
+            # 枠を空けるのは実行が終わったとき＝利用側が切っても同時の数を保つ。wrap_future より先に登録する＝結果を受け取る前に
+            # 枠が空き TOOL の行が出る（順序はこれまでと同じ）
+            job.add_done_callback(on_done)
+            with anyio.CancelScope(shield=True):   # anyio の取り消し（SDK の切断）では待ち続けて結果を受け取る
+                return await asyncio.wrap_future(job)
         return run
 
     wrapped = []

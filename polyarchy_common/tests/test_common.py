@@ -1370,6 +1370,72 @@ def test_tools_run_off_event_loop_and_say_busy():
     assert "offload_tools(" in src and all(k in src for k in ("MCP_TOOL_OFFLOAD", "MCP_TOOL_QUEUE_MAX", "MCP_TOOL_WAIT_SECONDS")), "serve"
 
 
+def test_tool_threads_are_kept_and_hold_the_slot():
+    """ツールを動かすスレッドは持ち続ける（2026-12-02・B52）。anyio の作業スレッドは空いて 10 秒たつと次の呼び出しで止められ、
+    同時の呼び出しが来るたびに新しいスレッドが作られていた＝分かち書きの解析器（スレッドごと）が辞書の写しをスレッドの終わった後も
+    手放さず、プロセスのメモリが使うほど増えた（手元の再現＝同時 3 本を 11 秒おきに流すたびに写しが 2 つ増える）。
+    固定すること＝① 何度呼んでも、動くスレッドは同時の数を超えない同じ顔ぶれで、呼び出しの間も生きている ② 名前で見分けられる
+    （anyio のスレッドへ戻すとここで落ちる）③ 利用側が切っても（anyio の取り消しでも asyncio の取り消しでも）、スレッドの実行が
+    終わるまで枠を空けない＝次の呼び出しは待ちの上限を超えて「混んでいる」になり、終われば通る。"""
+    import asyncio
+    import threading
+    import time
+    import anyio
+    from mcp.server.mcpserver import MCPServer
+    from polyarchy_common import mcp_http
+
+    def build():
+        mcp = MCPServer("t")
+        state = {"now": 0, "max": 0, "threads": [], "lock": threading.Lock()}
+
+        @mcp.tool()
+        def slow(seconds: float = 0.05) -> dict:
+            """遅い検索の代わり。"""
+            with state["lock"]:
+                state["now"] += 1
+                state["max"] = max(state["max"], state["now"])
+                state["threads"].append(threading.current_thread())     # オブジェクトで持つ（識別番号は OS が使い回す）
+            time.sleep(seconds)
+            with state["lock"]:
+                state["now"] -= 1
+            return {"found": False}
+
+        return mcp, state
+
+    async def run():
+        mcp, st = build()
+        mcp_http.offload_tools(mcp, concurrency=3, queue_max=10, wait_seconds=5.0)
+        for n in (3, 1, 3, 2, 3):
+            await asyncio.gather(*[mcp.call_tool("slow", {}) for _ in range(n)])
+            await asyncio.sleep(0.05)
+        crew = {id(t): t for t in st["threads"]}.values()
+        assert len(st["threads"]) == 12 and len(crew) <= 3 and st["max"] <= 3, [t.name for t in st["threads"]]   # ①
+        assert all(t.is_alive() for t in crew), [t.name for t in crew]                                             # ①
+        assert all(t.name.startswith(mcp_http.TOOL_THREAD_PREFIX) for t in crew), [t.name for t in crew]           # ②
+        # ③ 1 本ずつのサービスで、実行中の呼び出しを切る（2 通り）
+        for how in ("anyio", "asyncio"):
+            mcp2, st2 = build()
+            mcp_http.offload_tools(mcp2, concurrency=1, queue_max=5, wait_seconds=0.15)
+            scope = anyio.CancelScope()
+
+            async def first():
+                with scope:
+                    await mcp2.call_tool("slow", {"seconds": 0.5})
+
+            task = asyncio.create_task(first())
+            await asyncio.sleep(0.1)
+            scope.cancel() if how == "anyio" else task.cancel()
+            await asyncio.sleep(0.02)
+            rs = await asyncio.gather(mcp2.call_tool("slow", {"seconds": 0.01}), return_exceptions=True)
+            assert isinstance(rs[0], Exception) and mcp_http.BUSY_MARK in str(rs[0]), (how, rs)
+            await asyncio.gather(task, return_exceptions=True)
+            await asyncio.sleep(0.5)
+            await mcp2.call_tool("slow", {"seconds": 0.01})                                      # 終われば通る
+            assert st2["max"] == 1 and len(st2["threads"]) == 2 and len({id(t) for t in st2["threads"]}) == 1, (how, st2)
+
+    asyncio.run(run())
+
+
 def test_tool_load_lines_and_busy_filter():
     """混み具合を数字で読めるようにする（2026-10-14・B45 段 2）。別のスレッドで動かしたツールの呼び出しは、1 回ごとに
     「待った時間・実行の時間・着いたときに並んでいた数」を 1 行で出す（利用者・検索語は出さない）＝アクセスログの所要時間では
