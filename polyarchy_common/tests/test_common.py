@@ -1375,7 +1375,8 @@ def test_tool_threads_are_kept_and_hold_the_slot():
     同時の呼び出しが来るたびに新しいスレッドが作られていた＝分かち書きの解析器（スレッドごと）が辞書の写しをスレッドの終わった後も
     手放さず、プロセスのメモリが使うほど増えた（手元の再現＝同時 3 本を 11 秒おきに流すたびに写しが 2 つ増える）。
     固定すること＝① 何度呼んでも、動くスレッドは同時の数を超えない同じ顔ぶれで、呼び出しの間も生きている ② 名前で見分けられる
-    （anyio のスレッドへ戻すとここで落ちる）③ 利用側が切っても（anyio の取り消しでも asyncio の取り消しでも）、スレッドの実行が
+    （anyio のスレッドへ戻すとここで落ちる）。OS のスレッドの名前も同じ名前で始まる（箱の上で /proc の comm から数える物差し＝
+    Python の名前が OS に写るのは 3.14 から・箱は 3.12＝配布の後の確かめで 0 と出た・Linux と macOS で見る）③ 利用側が切っても（anyio の取り消しでも asyncio の取り消しでも）、スレッドの実行が
     終わるまで枠を空けない＝次の呼び出しは待ちの上限を超えて「混んでいる」になり、終われば通る。"""
     import asyncio
     import threading
@@ -1384,9 +1385,22 @@ def test_tool_threads_are_kept_and_hold_the_slot():
     from mcp.server.mcpserver import MCPServer
     from polyarchy_common import mcp_http
 
+    def os_name():                         # いまのスレッドの OS の名前（見られない OS では None）
+        import ctypes
+        import sys
+        if sys.platform.startswith("linux"):
+            with open(f"/proc/self/task/{threading.get_native_id()}/comm") as f:
+                return f.read().strip()
+        if sys.platform == "darwin":
+            libc, buf = ctypes.CDLL(None), ctypes.create_string_buffer(64)
+            libc.pthread_self.restype = ctypes.c_void_p
+            libc.pthread_getname_np(ctypes.c_void_p(libc.pthread_self()), buf, 64)
+            return buf.value.decode()
+        return None
+
     def build():
         mcp = MCPServer("t")
-        state = {"now": 0, "max": 0, "threads": [], "lock": threading.Lock()}
+        state = {"now": 0, "max": 0, "threads": [], "os_names": [], "lock": threading.Lock()}
 
         @mcp.tool()
         def slow(seconds: float = 0.05) -> dict:
@@ -1395,6 +1409,7 @@ def test_tool_threads_are_kept_and_hold_the_slot():
                 state["now"] += 1
                 state["max"] = max(state["max"], state["now"])
                 state["threads"].append(threading.current_thread())     # オブジェクトで持つ（識別番号は OS が使い回す）
+                state["os_names"].append(os_name())
             time.sleep(seconds)
             with state["lock"]:
                 state["now"] -= 1
@@ -1412,6 +1427,7 @@ def test_tool_threads_are_kept_and_hold_the_slot():
         assert len(st["threads"]) == 12 and len(crew) <= 3 and st["max"] <= 3, [t.name for t in st["threads"]]   # ①
         assert all(t.is_alive() for t in crew), [t.name for t in crew]                                             # ①
         assert all(t.name.startswith(mcp_http.TOOL_THREAD_PREFIX) for t in crew), [t.name for t in crew]           # ②
+        assert all(n is None or n.startswith(mcp_http.TOOL_THREAD_PREFIX) for n in st["os_names"]), st["os_names"]  # ②
         # ③ 1 本ずつのサービスで、実行中の呼び出しを切る（2 通り）。決め打ちの秒数で待たず、状態を見て進める（ゲートは混んだ
         #   機械でも回る＝実行 1.5 秒に対して待ちの上限 0.2 秒の幅を取る）
         async def until(cond, limit=10.0):
