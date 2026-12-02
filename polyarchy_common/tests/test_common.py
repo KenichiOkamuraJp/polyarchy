@@ -1412,24 +1412,31 @@ def test_tool_threads_are_kept_and_hold_the_slot():
         assert len(st["threads"]) == 12 and len(crew) <= 3 and st["max"] <= 3, [t.name for t in st["threads"]]   # ①
         assert all(t.is_alive() for t in crew), [t.name for t in crew]                                             # ①
         assert all(t.name.startswith(mcp_http.TOOL_THREAD_PREFIX) for t in crew), [t.name for t in crew]           # ②
-        # ③ 1 本ずつのサービスで、実行中の呼び出しを切る（2 通り）
+        # ③ 1 本ずつのサービスで、実行中の呼び出しを切る（2 通り）。決め打ちの秒数で待たず、状態を見て進める（ゲートは混んだ
+        #   機械でも回る＝実行 1.5 秒に対して待ちの上限 0.2 秒の幅を取る）
+        async def until(cond, limit=10.0):
+            t0 = time.monotonic()
+            while not cond():
+                assert time.monotonic() - t0 < limit, "状態が変わらない"
+                await asyncio.sleep(0.01)
+
         for how in ("anyio", "asyncio"):
             mcp2, st2 = build()
-            mcp_http.offload_tools(mcp2, concurrency=1, queue_max=5, wait_seconds=0.15)
+            mcp_http.offload_tools(mcp2, concurrency=1, queue_max=5, wait_seconds=0.2)
             scope = anyio.CancelScope()
 
             async def first():
                 with scope:
-                    await mcp2.call_tool("slow", {"seconds": 0.5})
+                    await mcp2.call_tool("slow", {"seconds": 1.5})
 
             task = asyncio.create_task(first())
-            await asyncio.sleep(0.1)
+            await until(lambda: st2["now"] == 1)                                                 # スレッドで動き出した
             scope.cancel() if how == "anyio" else task.cancel()
-            await asyncio.sleep(0.02)
             rs = await asyncio.gather(mcp2.call_tool("slow", {"seconds": 0.01}), return_exceptions=True)
+            assert st2["now"] == 1, (how, "切った呼び出しより先に終わった＝確かめになっていない")
             assert isinstance(rs[0], Exception) and mcp_http.BUSY_MARK in str(rs[0]), (how, rs)
             await asyncio.gather(task, return_exceptions=True)
-            await asyncio.sleep(0.5)
+            await until(lambda: st2["now"] == 0)                                                 # スレッドの実行が終わった
             await mcp2.call_tool("slow", {"seconds": 0.01})                                      # 終われば通る
             assert st2["max"] == 1 and len(st2["threads"]) == 2 and len({id(t) for t in st2["threads"]}) == 1, (how, st2)
 
