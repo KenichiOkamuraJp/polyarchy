@@ -743,6 +743,19 @@ def main() -> int:
         and f({"type": "oecd_sdmx", "dataflow": "x"}) is None and f({"type": "estat_catalog_xlsx", "statInfId": "1"}) is None
         and f({"type": "no_such_type", "url": "https://example.go.jp/x.xlsx"}) is None,
         "原票のリンク：欄が欠ける・ひな型のまま・http(s) でない・API・番号が替わる型・知らない型は出さない（推測しない）")
+    # 値を持たない dataset（系列が全部 status=guide）は取込待ちに数えない（2026-12-03）＝再取込するものが無く、値の retrieved_at も付かない
+    # ので、数えると消えない。「変化」には出す（案内の見直しの合図）。値を持つ系列が 1 つでもあれば従来どおり（取込前の登録も待ちに残る）
+    guide_only = {k for k, pr in build_probes(reg).items() if pr["guide_only"]}
+    by_ds: dict = {}
+    for s in reg.series.values():
+        if not s.is_derived and s.status != "planned":
+            by_ds.setdefault(f"{s.org}:{s.dataset}", set()).add(s.status)
+    chk(guide_only == {k for k, st in by_ds.items() if st == {"guide"}} and "keidanren:shunto" in guide_only
+        and "cao:sna_gg_bs" not in guide_only, f"freshness：guide だけの dataset を見分ける（{sorted(guide_only)}・値を持つ系列と混ざる dataset は含めない）")
+    chk(carry_pending("2026-11-17", False, "", "2026-12-03", guide_only=True) is None
+        and carry_pending(None, True, "", "2026-12-03", guide_only=True) is None
+        and carry_pending(None, True, "", "2026-12-03") == "2026-12-03",
+        "取込待ち：guide だけの dataset は数えない（前回までの待ちも消える）・値を持つはずの dataset は未取込でも待ちに残る")
     chk(_jst_date("Fri, 02 Oct 2026 01:37:52 GMT") == "2026-10-02" and _jst_date("Thu, 01 Oct 2026 16:00:00 GMT") == "2026-10-02"
         and _jst_date("") == "", "取込待ち：検知の日は Last-Modified の JST の日付（retrieved_at と同じ物差し）")
     # ③ 時間で壊れない評価問：負例の未来の期は収録の最終期からの相対（@last+N）で書く

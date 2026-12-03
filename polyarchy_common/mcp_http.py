@@ -42,9 +42,10 @@ from polyarchy_common.logsetup import get_logger
 # - ツールを動かすスレッドは、同時の数だけ作って持ち続ける（2026-12-02・B52・名前は TOOL_THREAD_PREFIX で始まる）。anyio の作業
 #   スレッド（to_thread）は空いて 10 秒たつと次の呼び出しで止められ、同時の呼び出しのたびに新しいスレッドが作られていた＝分かち書きの
 #   解析器（スレッドごと）が辞書の写しをスレッドの終わった後も手放さず、メモリが使うほど増えた。使い捨てのスレッドに戻さない。
-#   OS のスレッドの名前にも同じ名前を付ける（_name_os_thread・Linux は 15 文字で切れて `polyarchy-tool_`）＝箱の上で
-#   `/proc/<pid>/task/*/comm` から数えられる。Python のスレッドの名前が OS に写るのは CPython 3.14 から＝箱の 3.12 では全部
-#   `python` と出て数えられなかった（2026-12-02・配布の後の確かめで）。
+#   OS のスレッドの名前にも同じ名前を付ける（_name_os_thread・Linux は 15 文字で切れて `polyarchy-tool_`）＝持ち続けるスレッドと、
+#   そこから生まれたスレッドの目印。★`/proc/<pid>/task/*/comm` の数は「持ち続けるスレッドの数」にならない＝Linux では子のスレッドが
+#   作った側の名前を受け継ぐ（2026-12-03・箱で 7＝同時の数 3 より多い。コンテナで 3→6 を確かめた）。箱で見る物差しは
+#   `/proc/<pid>/maps` の `sys.dic` の行の数（同時の数＋1 以下で増えない）とメモリの頭打ち。顔ぶれは `test_common` が固定する。
 # - 枠（同時の数）は、スレッドでの実行が本当に終わったときに空ける＝利用側が切っても（anyio の取り消しでも asyncio の取り消しでも）、
 #   動いている呼び出しの数が同時の数を超えない。切られた呼び出しの TOOL の行も、実行が終わったときに出る。
 # - 捌ききれない呼び出しは黙って並べない：並びすぎ（MCP_TOOL_QUEUE_MAX）・待ちすぎ（MCP_TOOL_WAIT_SECONDS）は、エラーの結果で
@@ -66,7 +67,7 @@ TOOL_THREAD_PREFIX = "polyarchy-tool"
 
 def _name_os_thread() -> None:
     """いまのスレッドの OS の名前を Python のスレッドの名前にそろえる（持ち続けるスレッドの初めに 1 回）。できなければ何もしない
-    （名前は数えるための目印＝付かなくても動きは変わらない）。Linux＝prctl(PR_SET_NAME)・15 バイトまで／macOS＝pthread_setname_np。"""
+    （名前は見分けるための目印＝付かなくても動きは変わらない）。Linux＝prctl(PR_SET_NAME)・15 バイトまで／macOS＝pthread_setname_np。"""
     import ctypes
     import sys
     import threading

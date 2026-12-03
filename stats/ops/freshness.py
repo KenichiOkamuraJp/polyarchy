@@ -12,7 +12,8 @@ freshness＝取得元に新しいデータが出たかの**存否確認**（読�
 - changed は「前回の確認からの差分」＝日次で回すと翌日には消える。取り込まれずに溜まっている分は **pending**
   （取込待ち）で見る＝変化を検知した日（pending_since）を状態に残し、その日以降に取り込まれる（その dataset の値の
   retrieved_at が追いつく）まで消さない。収録と取得元を直接比べる型（QE・見通し・総務省の次版・国際機関の最新年）は
-  今の比較がそのまま pending（2026-10-06・運用側からの依頼）。
+  今の比較がそのまま pending（2026-10-06・運用側からの依頼）。系列が全部 status=guide の dataset（値を持たない）は、再取込する
+  ものが無いので pending に数えない（2026-12-03）＝changed の日に「案内の見直し」の注記を添えて出すだけ。
 
 実行（リポジトリ root・月次目安）：
     python -m stats.ops.freshness            # 日本語サマリ（--json で機械可読）
@@ -61,9 +62,11 @@ def mitoshi_changed(doc: str, held, info: dict) -> bool:
     return not any(str(e).startswith(info[doc]["edition"]) for e in held)
 
 
-def carry_pending(since, changed, ingested_at: str, today: str, stateless: bool = False):
+def carry_pending(since, changed, ingested_at: str, today: str, stateless: bool = False, guide_only: bool = False):
     """取込待ちの開始日を返す（無ければ None）。since＝前回までの開始日・ingested_at＝その dataset の値の retrieved_at の最大。
-    検知の日以降に取り込まれていれば消す（同じ日の取込も取り込み済みとみなす）。"""
+    検知の日以降に取り込まれていれば消す（同じ日の取込も取り込み済みとみなす）。guide_only＝値を持たない dataset（取り込むものが無い）。"""
+    if guide_only:
+        return None
     if stateless and changed is not None:  # probe 失敗（None）の日は前回の状態を持ち越す
         since = (since or today) if changed else None
     elif changed:
@@ -121,8 +124,9 @@ def build_probes(registry: Registry) -> dict:
             continue
         key = f"{s.org}:{s.dataset}"
         p = probes.setdefault(key, {"dataset": s.dataset, "org": s.org, "urls": set(), "kind": None,
-                                    "series": 0, "type": s.accessor.get("type", "")})
+                                    "series": 0, "type": s.accessor.get("type", ""), "guide_only": True})
         p["series"] += 1
+        p["guide_only"] = p["guide_only"] and s.status == "guide"
         t = s.accessor.get("type", "")
         a = s.accessor
         if t == "esri_qe_csv":
@@ -447,7 +451,10 @@ def check(only: str = "") -> list[dict]:
         detected = min(today, src_date or today)
         if since and src_date:
             since = min(since, src_date)
-        row["pending_since"] = carry_pending(since, row["changed"], ingested, detected, stateless=p["kind"] in STATELESS_KINDS)
+        row["pending_since"] = carry_pending(since, row["changed"], ingested, detected, stateless=p["kind"] in STATELESS_KINDS,
+                                             guide_only=p["guide_only"])
+        if p["guide_only"] and row["changed"]:
+            row["note"] = (row["note"] + " " if row["note"] else "") + "guide だけ（取り込む値は無い）＝原典の読み方の記述の見直しが要るかを見る"
         if row["pending_since"]:
             state.setdefault(key, {})["pending_since"] = row["pending_since"]
         else:
