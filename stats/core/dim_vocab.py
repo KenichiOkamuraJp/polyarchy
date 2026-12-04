@@ -207,6 +207,15 @@ _MAIKIN_SIZE = {"5plus": "事業所規模5人以上", "30plus": "事業所規模
 _MAIKIN_EMP_ORDER = {s: i for i, s in enumerate(("total", "general", "part"))}
 _MAIKIN_SIZE_ORDER = {s: i for i, s in enumerate(("5plus", "30plus"))}
 
+# 宇宙関係予算（spacebud・第 13 弾）：dims＝府省（industry の位置）。(slug, 原表の府省の表記)＝原表の順（令和 9 年度概算要求の表まで）。
+SPACEBUD_MINISTRIES = (
+    ("cas", "内閣官房"), ("cao", "内閣府"), ("npa", "警察庁"), ("digital", "デジタル庁"), ("disaster", "防災庁"), ("mic", "総務省"),
+    ("mofa", "外務省"), ("mext", "文部科学省"), ("maff", "農林水産省"), ("meti", "経済産業省"), ("mlit", "国土交通省"), ("env", "環境省"),
+    ("mod", "防衛省"), ("total", "合計"),
+)
+_SPACEBUD_LABEL = dict(SPACEBUD_MINISTRIES)
+_SPACEBUD_ORDER = {s: i for i, (s, _n) in enumerate(SPACEBUD_MINISTRIES)}
+
 
 def dim_label(position: str, slug: str, dataset: str = "") -> str:
     """dims トークンの表示名（position＝industry／size）。dataset で語彙を切り替える（スラグは dataset 間で衝突し得る＝mfg_food 等）。
@@ -226,6 +235,8 @@ def dim_label(position: str, slug: str, dataset: str = "") -> str:
         return _FOF_JGB_LABEL.get(slug, slug)
     if dataset == "maikin":
         return (_MAIKIN_EMP if position == "industry" else _MAIKIN_SIZE).get(slug, slug)
+    if dataset == "spacebud":
+        return _SPACEBUD_LABEL.get(slug, slug) if position == "industry" else slug
     return _hojin(position, slug)
 
 
@@ -246,4 +257,6 @@ def dim_order(position: str, dataset: str = "") -> dict[str, int]:
         return _FOF_JGB_ORDER if position == "industry" else {}
     if dataset == "maikin":
         return _MAIKIN_EMP_ORDER if position == "industry" else _MAIKIN_SIZE_ORDER
+    if dataset == "spacebud":
+        return _SPACEBUD_ORDER if position == "industry" else {}
     return INDUSTRY_ORDER if position == "industry" else SIZE_ORDER

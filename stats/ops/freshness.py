@@ -173,6 +173,11 @@ def build_probes(registry: Registry) -> dict:
             # 政府経済見通し＝索引ページの最新 PDF の日付（edition）と収録版を比較（第 11 弾 第 7 便）
             # dataset ごとに 1 つの版＝mitoshi は閣議決定（doc=mitoshi）・mitoshi_mid は年央試算（doc=shisan）
             p["kind"] = "mitoshi"; p["doc"] = str(a.get("doc", "")); p.setdefault("editions", set()).add(str(s.edition))
+        elif t == "cao_spacebud_pdf":
+            # 宇宙関係予算（第 13 弾）＝新しい資料（年 2 本）は一覧のページに足される＝一覧の更新（Last-Modified）を signal に。
+            # 資料の追加は取込の DOCS に手で（表の形を原文で確かめる）
+            from stats.ingest.cao_spacebud import INDEX as _SB_INDEX
+            p["kind"] = "head"; p["urls"].add(_SB_INDEX)
         elif t == "maikin_csv":
             # e-Stat file-download は Last-Modified/ETag を返さない＝Content-Length を signal に（head() の第 3 候補）
             from stats.ingest.maikin import url_of as _maikin_url

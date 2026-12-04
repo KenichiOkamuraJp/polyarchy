@@ -84,6 +84,7 @@ stats/
 │   ├── intl.py          IMF DataMapper／OECD SDMX／世界銀行 API（ISO3・IMF は版年以降 kind=projection）
 │   ├── boj_mtshtml.py   日銀 主要時系列統計データ表（HTML）      cao_gap.py  内閣府 GDP ギャップ・潜在成長率
 │   ├── cao_mitoshi.py   内閣府 政府経済見通し（PDF・kind=projection）
+│   ├── cao_spacebud.py  内閣府 宇宙関係予算（府省別の表・PDF・資料ごとの列の並びは LAYOUTS）
 │   ├── maikin.py        毎月勤労統計 長期時系列（e-Stat ファイル提供 CSV）      shokugyo.py  一般職業紹介状況（e-Stat カタログ → xlsx）
 │   ├── bls.py           米 BLS Public Data API v1      eurostat.py  Eurostat 配信 API（JSON-stat）
 │   ├── pdf_hakusho.py   中小企業白書 付属統計資料 PDF（開業率・廃業率）

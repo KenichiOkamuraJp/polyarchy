@@ -2610,6 +2610,88 @@ def mitoshi_series() -> list[Series]:
     return out
 
 
+# ---------------------------------------------------------------- 第 13 弾（2026-12-04）：内閣府「宇宙関係予算」（府省別・PDF）
+# 計画＝stats/docs/第13弾_宇宙関係予算_計画.md。取込＝stats.ingest.cao_spacebud（資料ごとの列の並びは取込の LAYOUTS）。
+SPACEBUD_URL = "https://www8.cao.go.jp/space/budget/yosan.html"
+_SB_INITIAL_MIN = ("cas", "cao", "npa", "mic", "mofa", "mext", "maff", "meti", "mlit", "env", "mod", "total")
+_SB_REQUEST_MIN = _SB_INITIAL_MIN[:3] + ("digital", "disaster") + _SB_INITIAL_MIN[3:]
+_BRK_SB_FY2015 = {"period": "FY2015", "kind": "coverage", "treatment": "note_only",
+                  "label": "平成27年度の資料から、弾道ミサイル防衛関連経費（防衛省）と航空関連経費（文部科学省）を除く",
+                  "note": "防衛省・文部科学省・合計は FY2014 以前と FY2015 以降で範囲が違う（防衛省の当初 FY2014 746 億円→FY2015 296 億円の大半はこの除外）。"
+                          "平成27年度の資料は『参考値』として含めた場合も示す（stats は取らない）。",
+                  "source": "内閣府「平成27年度予算案における宇宙関係予算について」表の注1・注2"}
+_BRK_SB_FY2016 = {"period": "FY2016", "kind": "coverage", "treatment": "note_only",
+                  "label": "平成28年度から計上：環境省「JCM 推進のための MRV 等関連する技術高度化」・国土交通省「MEOSAR システムへの移行」",
+                  "note": "環境省・国土交通省の FY2016 の増加の一部は計上範囲の拡大。",
+                  "source": "内閣府「平成28年度予算案における宇宙関係予算について」表の注"}
+_BRK_SB_FY2024 = {"period": "FY2024", "kind": "coverage", "treatment": "note_only",
+                  "label": "令和6年度当初の文部科学省・経済産業省に基金の執行予定額を含む（令和7年度からは『基金関係執行予定額』として府省の外に分けた）",
+                  "note": "FY2024 の当初は文部科学省に SBIR フェーズ3基金の 111 億円、経済産業省に経済安全保障重要技術育成プログラム・SBIR フェーズ3基金の 196 億円を含む。"
+                          "FY2025 以降の当初は含まない（基金の分は cao.spacebud.fund_execution.total.fy）。",
+                  "source": "内閣府「令和6年度当初予算案及び令和5年度補正予算における宇宙関係予算」表の注1・注2"}
+
+_BRK_SB_REQ_FY2027 = {"period": "FY2027", "kind": "coverage", "treatment": "note_only",
+                      "label": "令和9年度の概算要求の資料の『要求等計』は要求・要望枠に基金関係執行予定額（合計 401 億円）を加えた額",
+                      "note": "FY2026 以前の概算要求は基金関係執行予定額を含まない（令和8年度の資料では前年度の基金を別の列に分けている）。"
+                              "府省の値も同じ（基金のある文部科学省・経済産業省）。",
+                      "source": "内閣府「令和9年度予算概算要求における宇宙関係予算」表と注2"}
+
+
+def _sb_prev_year(b: dict) -> dict:
+    """補正は資料の 1 年前の年度に置く＝資料の年度で入った断層は、補正の系列では 1 年前の期から。"""
+    return {**b, "period": f"FY{int(b['period'][2:]) - 1}", "note": b["note"] + "（補正は資料の前年度に置く＝補正の系列では 1 年前の期から）"}
+
+
+def spacebud_series() -> list[Series]:
+    from stats.core.dim_vocab import SPACEBUD_MINISTRIES
+    label = dict(SPACEBUD_MINISTRIES)
+    base = dict(org="cao", org_name="内閣府", source_url=SPACEBUD_URL, sector="財政", unit="億円", granularity="年度", freq="fy",
+                dataset="spacebud", stat_name="宇宙関係予算（内閣府宇宙開発戦略推進事務局のとりまとめ）", table_id="yosan.html",
+                policy_tags=(TAG_FISCAL, TAGS["innovation"], TAGS["security"]))
+    cite = "内閣府宇宙開発戦略推進事務局「宇宙関係予算」{doc_title}（{item}／{period}）取得 {retrieved_at}"
+    out: list[Series] = []
+
+    def mk(meas, dims, ttl, table_title, first, notes, brk=(), last="", status="registered", accessor=None):
+        who = "府省計" if dims == "total" else label[dims]
+        brk = tuple(b for b in brk if int(b["period"][2:]) > int(first[2:]))  # 収録の開始より後の断層だけ（開始の期の断層は前と比べようがない）
+        out.append(_s(series_id=f"cao.spacebud.{meas}.{dims}.fy", title=f"宇宙関係予算 {ttl}（{who}・億円）", measure=meas, dims=dims,
+                      table_title=table_title, first_period=first, last_period=last, breaks=brk, status=status,
+                      accessor=accessor or {"type": "cao_spacebud_pdf", "measure": meas, "row": label[dims]},
+                      citation_template=cite.format(doc_title=table_title, item="{item}", period="{period}", retrieved_at="{retrieved_at}"),
+                      notes=notes, **base))
+
+    brk_initial = (_BRK_SB_FY2015, _BRK_SB_FY2016, _BRK_SB_FY2024)
+    brk_other = (_BRK_SB_FY2015, _BRK_SB_FY2016)
+    for d in _SB_INITIAL_MIN:
+        mk("initial", d, "当初予算（政府予算案）", "当初予算案における宇宙関係予算（府省別の表）", "FY2012",
+           "年度の当初予算（各年 12〜1 月の政府予算案の資料）。", brk_initial)
+        mk("supplementary", d, "補正予算", "当初予算案と前年度補正予算における宇宙関係予算（府省別の表）", "FY2012",
+           "補正予算は補正が属する年度に置く（令和8年度当初予算案の資料の令和7年度補正＝FY2025）。「-」は計上なし＝値なし。",
+           tuple(_sb_prev_year(b) for b in brk_other))
+        mk("combined", d, "当初予算＋前年度の補正予算（資料の合計）", "当初予算案と前年度補正予算における宇宙関係予算（府省別の表）", "FY2013",
+           "資料の『合計』『(参考)補正予算案＋予算案』の列＝その年度の当初と前年度の補正の和（いわゆる 15 か月予算）。", brk_initial)
+    for d in _SB_REQUEST_MIN:
+        first = "FY2027" if d in ("digital", "disaster") else "FY2013"
+        mk("request", d, "概算要求", "予算概算要求における宇宙関係予算（府省別の表）", first,
+           "各年 8〜9 月の概算要求（要望・優先課題推進枠を含む要求の総額）。令和4・5・7年度の資料は府省別の表が無い（図のみ）＝府省は値なし・合計は見出しの総額。"
+           "令和3年度の資料は公表されていない。", brk_other + (_BRK_SB_REQ_FY2027,))
+    mk("headline", "total", "見出しの総額（当初＋前年度の補正〔＋基金関係執行予定額〕）", "当初予算案と前年度補正予算における宇宙関係予算（見出し）", "FY2013",
+       "資料の冒頭の総額。FY2024 までは当初＋前年度の補正、FY2025 からは基金関係執行予定額を加えた額。", brk_other)
+    mk("fund_execution", "total", "基金関係執行予定額（経済安全保障重要技術育成プログラム・SBIR フェーズ3基金のうち宇宙関係）",
+       "当初予算案と前年度補正予算における宇宙関係予算（注記）", "FY2025", "資料の注記の額（その年度の執行予定の見込み）。")
+    mk("initial_incl_reconstruction", "total", "当初予算＋東日本大震災復興特別会計（平成24年度）", "平成24年度予算案における宇宙関係予算（府省別の表）",
+       "FY2012", "平成24年度の資料の『計（④＋⑥）』＝一般会計等の政府予算案と東日本大震災復旧・復興の分の和。", last="FY2012")
+    mk("pre2012", "total", "平成21〜23年度・平成24年度概算要求（資料の案内のみ）", "宇宙関係予算（平成21〜23年度の資料）", "FY2009",
+       "値は stats に保持しない（取得元の PDF に複製不可の印がある）。利用側が原文を開いて読む。", last="FY2012", status="guide",
+       accessor={"type": "cao_spacebud_pdf", "guide": {
+           "reason": "平成21〜23年度の資料と平成24年度概算要求の資料（PDF）は、文書の権限で複製（文字の取り出し）が許可されていない＝値を取り込まない（2026-12-04 判断）",
+           "where": "内閣府 宇宙関係予算 " + SPACEBUD_URL + "（平成21年度〜平成24年度の項）",
+           "document": "平成21〜23年度の予算案・概算要求の宇宙関係予算の資料、平成24年度概算要求の資料（PDF）",
+           "table": "府省別の表", "row": "府省名と合計", "column": "当初予算・補正予算・概算要求の各列（資料ごとに列の並びが違う）",
+           "caveats": "平成24年度当初予算案（FY2012）からは値を収録（cao.spacebud.initial.*）。平成24年度の当初の資料の補正（平成23年度第3次・第4次）は取らない。"}})
+    return out
+
+
 def jinko_series() -> list[Series]:
     """総務省 人口推計（各年10月1日現在・全国＋都道府県）。国勢調査基準ごとに表が分かれるため、
     公表主体自身が接続済みの「補間補正人口」（1990–2015／2015–2020）＋令和2年基準 統計表（2021–）を parts で束ねる。
@@ -3079,6 +3161,7 @@ def build() -> list[Series]:
     S += boj_fof_jgb_series()    # 第 12 弾 第 5 便（2026-10-02）＝国債・財投債／国庫短期証券の保有者別（資金循環の細目）
     S += sna_fixed_capital_stock_series() + roudou_emp_type_series() + shaho_series()  # 第 8 弾 第 2 便（F-4／F-6／F-7）
     S += shaho_financing_series()  # 第 12 弾 第 5 便（2026-10-02）＝社会保障財源（ILO基準）第14表
+    S += spacebud_series()       # 第 13 弾（2026-12-04）＝内閣府「宇宙関係予算」府省別 PDF（当初・補正・合計・概算要求・見出し・基金）
     return S
 
 
@@ -3108,6 +3191,9 @@ DISCOVERY_ALIASES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("cao.mitoshi.gdp_nominal.fy", "cao.mitoshi.gdp_real_growth.fy"), "政府経済見通し（閣議決定）＝翌年度の名目GDP・成長率の予測・見込み。"),
     (("keidanren.shunto.wage_hike_rate.large.a", "keidanren.shunto.wage_hike_rate.sme.a"), "春闘（春季労使交渉）の賃上げ率。"),
     (("mof.hojin.retained_earnings.allexfin-allsize.fy",), "内部留保（利益剰余金）。"),
+    (tuple(f"cao.spacebud.{m}.{d}.fy" for m in ("initial", "supplementary", "combined") for d in _SB_INITIAL_MIN)
+     + tuple(f"cao.spacebud.request.{d}.fy" for d in _SB_REQUEST_MIN)
+     + ("cao.spacebud.headline.total.fy", "cao.spacebud.fund_execution.total.fy"), "宇宙予算（政府の宇宙関係の予算）。"),
     (("mof.hojin.net_assets.allexfin-allsize.fy",), "自己資本（純資産）。"),
     (("mof.zaisei.tax_stamp_revenue.budget.fy", "mof.zaisei.tax_stamp_revenue.settled.fy"), "税収（租税及印紙収入）。"),
     (("mof.zaisei.defense.initial.fy", "mof.zaisei.defense.settled.fy"), "防衛費（防衛関係費）。"),

@@ -28,6 +28,7 @@ SOUMU_TOKITSU = "https://www.soumu.go.jp/main_content/"
 SOUMU_HAKUSHO = "https://www.soumu.go.jp/menu_seisaku/hakusyo/chihou/"
 CAO_INFRA = "https://www5.cao.go.jp/keizai2/ioj/result/data/"
 CAO_MITOSHI = "https://www5.cao.go.jp/keizai1/mitoshi/"
+CAO_SPACEBUD = "https://www8.cao.go.jp/space/budget/"
 
 # 写しの出どころ（取込のモジュール, 属性）→ ここの値。test_core が 1 件ずつ取込の定数と突き合わせる
 COPIED_FROM_INGEST: dict[tuple[str, str], str] = {
@@ -43,6 +44,7 @@ COPIED_FROM_INGEST: dict[tuple[str, str], str] = {
     ("soumu_hakusho", "BASE"): SOUMU_HAKUSHO,
     ("cao_infra", "BASE"): CAO_INFRA,
     ("cao_mitoshi", "BASE"): CAO_MITOSHI,
+    ("cao_spacebud", "BASE"): CAO_SPACEBUD,
 }
 
 # 原票のリンクを出さない型（理由つき）。登録済みの型は、ここか下の _RULES のどちらか一方に載る（test_core が検査）
@@ -113,6 +115,7 @@ _RULES: dict[str, Callable[[dict], Optional[str]]] = {
     "cao_gap_xlsx": _own_url,
     "pdf_hakusho_sme": _with_page(_own_url),
     "cao_mitoshi_pdf": _with_page(_rel(CAO_MITOSHI, "file")),
+    "cao_spacebud_pdf": _with_page(_rel(CAO_SPACEBUD, "doc")),
     "mof_csv": _mof_jgb,
     "mof_zaisei": _rel(MOF_ZAISEI, "file"),
     "mof_zaimu_xlsx": _rel(MOF_ZAIMU, "file"),

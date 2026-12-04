@@ -44,6 +44,7 @@ TYPE_TO_MODULE = {
     "boj_mtshtml": "boj_mtshtml",
     "bls_api": "bls", "eurostat_api": "eurostat",
     "maikin_csv": "maikin", "estat_catalog_xlsx": "shokugyo", "cao_mitoshi_pdf": "cao_mitoshi",
+    "cao_spacebud_pdf": "cao_spacebud",
     "mof_csv": "mof",
     "mof_zaisei": "mof_zaisei",
     "mof_zaimu_xlsx": "mof_zaimu",

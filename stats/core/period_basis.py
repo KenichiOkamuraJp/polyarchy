@@ -57,6 +57,7 @@ _BY_DATASET = {
     # 期中（国民経済計算のフロー・財政・物価・賃金・国際収支 等）
     "sna_sector": "flow", "sna_gg": "flow", "sna_activity": "flow", "qe2020": "flow", "sna1990": "flow", "sna2000": "flow",
     "cao_gap": "flow", "gap": "flow", "mitoshi": "flow", "mitoshi_mid": "flow",
+    "spacebud": "flow",  # 宇宙関係予算（第 13 弾）＝年度の予算額（当初・補正・概算要求）
     "zaisei": "flow", "chihozaisei": "flow", "chihokeikaku": "flow", "shaho": "flow", "shaho_fin": "flow", "hakusho_sme": "flow",
     "cpi2020": "flow", "cpi2025": "flow", "cgpi": "flow", "fx": "flow", "bop": "flow", "jgb": "flow",
     "shokugyo": "flow", "roudou_emp": "flow",
