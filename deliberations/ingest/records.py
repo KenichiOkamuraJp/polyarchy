@@ -44,6 +44,14 @@ VERBATIM_PAREN_LATIN = re.compile(r"^[○〇]([A-Za-z0-9][^、。「」()]{0,40}
 VERBATIM_BODY = re.compile(r"^[○〇]([^\s、。「」()]{1,20}?(省|庁))$")
 # 「○長澤仁志氏」＝会議に招いた外部の説明者（名前だけの行・日本成長戦略会議）。区分は出席者欄で読む（attribution.py）
 VERBATIM_GUEST = re.compile(r"^[○〇]([^\s、。「」()]{2,12}氏)$")
+# style="alone_line"（宇宙政策委員会と部会・小委員会）：発言者の名前だけの行（本文は次の行から）。役職の型に当たらない名前
+# （「○株式会社アークエッジ・スペース」「○宇野総理補佐官」「○JAXA山川理事長」）も名前とする＝20 字まで・句読点と
+# 助詞の字（は・を・が・て・に・の・も）と「より」「から」を含まない行に限る（地の文の箇条の 1 行目・「事務局から説明」を名前と読まない）
+ALONE_ANY = re.compile(r"^[○〇](?!.*(?:より|から))([^\s、。「」()（）はをがてにのも]{2,20})$")
+# 英字の名前が空白を含む行（「○一般社団法人Space Port Japan」）＝空白の後が英字だけなら行の全体が名前
+ALONE_LATIN = re.compile(r"^[○〇]([^\s、。「」()]{1,20}[A-Za-z](?:\s+[A-Za-z][A-Za-z.&\-]*)+)$")
+# 空白を含む英字の名前の後に本文が続く行（「○Space Port Japan青木理事 ありがとう…」「○SPACE COTAN株式会社小田切代表取締役社長兼CEO 引き続き…」）
+LATIN_LEAD = re.compile(r"^[○〇]([A-Za-z][A-Za-z.&\-]*(?:\s+[A-Za-z][A-Za-z.&\-]*)+[^\sA-Za-z、。「」()][^\s、。「」()]{0,30})\s+(\S.*)$")
 NARRATION = re.compile(r"^[○〇]\s*(.*)$")
 HEADING = re.compile(r"^【([^】]{1,40})】\s*(.*)$")
 BULLET = re.compile(r"^[・･]\s*(.*)$")
@@ -167,11 +175,16 @@ def parse(path: str, style: str = "", titles: tuple[str, ...] = ()) -> tuple[lis
 
     style="heading"：「○」の行が無く【名前】の見出しだけの議事要旨（CSTI 本会議）＝本文は議事の節の最初の見出しから。
     style="split_mark"：「○」と発言者の行が 2 行に割れる逐語（ムーンショットの戦略推進会議）。
+    style="alone_line"：発言者の名前だけの行の後に本文（宇宙政策委員会と部会・小委員会）＝役職の型に当たらない名前の行も名前と読む。
     style="anon_marks"：名前の無い箇条の議事要旨（経済産業省＝「委員等からの主な意見」の下に「○」「⚫」だけの行と本文が交互）＝
     印だけの行を匿名の箇条（・）として読む。「○染谷委員長 …」の逐語の行はそのまま。「<議題1 について>」は節の見出し。"""
     if style == "paren":
         return parse_paren(path)
     raw_lines = record_lines(path)
+    if style == "alone_line":
+        # 議事録が未公開の回の議事要旨（衛星小委員会 第 36 回）は「●内閣府より…報告を行った。」「●委員からの主な意見は以下のとおり。」
+        # の後に「・」の箇条＝「●」を地の文の印「○」と読む（名前の行と読まないよう ALONE_ANY は「より」「から」を含む行を外す）
+        raw_lines = [(p, "○" + s.strip()[1:].lstrip() if s.strip().startswith("●") else s) for p, s in raw_lines]
     if style == "anon_marks":
         # 箇条の印だけの行（「○」・防衛産業 WG の「⚫」・Wingdings の \uf06e）＝匿名の箇条の頭
         raw_lines = [(p, "・" if s.strip() in ("○", "〇", "⚫", "●", "\uf06e") else s) for p, s in raw_lines]
@@ -185,6 +198,9 @@ def parse(path: str, style: str = "", titles: tuple[str, ...] = ()) -> tuple[lis
                   if re.match(r"^\s*[○〇]", s) and re.search(r"より|から|。|、", s)), len(lines))
     alone = next((k for k, (_, s) in enumerate(lines)
                   if VERBATIM_ALONE.match(s.strip()) or (VERBATIM_PAREN.match(s.strip()) and not VERBATIM_PAREN.match(s.strip()).group(2))), len(lines))
+    if style == "alone_line":  # 名前だけの行（役職の型に当たらない名前も）から本文
+        alone = min(alone, next((k for k, (_, s) in enumerate(lines)
+                                 if ALONE_ANY.match(s.strip()) or ALONE_LATIN.match(s.strip())), len(lines)))
     start = min(start, alone)
     if style == "anon_marks" and start == len(lines):  # 「○」の行が無い（名前の無い箇条だけ）＝議事概要の節の最初の箇条から
         sec = next((k for k, (_, s) in enumerate(lines) if re.fullmatch(r"[■◼]?\s*議事概要", s.strip())), 0)
@@ -212,6 +228,9 @@ def parse(path: str, style: str = "", titles: tuple[str, ...] = ()) -> tuple[lis
         if m := VERBATIM_BODY.match(s):
             cur, ctx, written_section = new(m.group(1), "verbatim", p, ""), None, False
             continue
+        if style == "alone_line" and (m := ALONE_LATIN.match(s) or LATIN_LEAD.match(s)):
+            cur, ctx, written_section = new(m.group(1), "verbatim", p, m.group(2) if m.re is LATIN_LEAD else ""), None, False
+            continue
         m = VERBATIM.match(s)
         if m and "より" not in m.group(1) and "から" not in m.group(1):
             # 名前の後に空白のある逐語＝会議の場の発言（書面の節はここで終わる）
@@ -219,6 +238,9 @@ def parse(path: str, style: str = "", titles: tuple[str, ...] = ()) -> tuple[lis
             continue
         # 名前だけの行を先に見る（「○高市内閣総理大臣」を TIGHT が「高市内閣総理」＋本文「大臣」と切らないように）
         if m := (VERBATIM_ALONE.match(s) or VERBATIM_GUEST.match(s)):
+            cur, ctx = new(m.group(1), "written" if written_section else "verbatim", p, ""), None
+            continue
+        if style == "alone_line" and (m := ALONE_ANY.match(s)):
             cur, ctx = new(m.group(1), "written" if written_section else "verbatim", p, ""), None
             continue
         if m := VERBATIM_TIGHT.match(s):
@@ -237,6 +259,11 @@ def parse(path: str, style: str = "", titles: tuple[str, ...] = ()) -> tuple[lis
             who, ctx = narration_context(sent)
             ctx_mode = "named"
             written_section = "提出のあった" in sent
+            if style == "alone_line" and not who and not ctx and re.match(r"^[○〇]\s", s):
+                # 名前の無い「○ 本文」の箇条（宇宙輸送小委員会 第 6 回の議事要旨「委員からは、以下のような意見があった。」の後）＝匿名。
+                # 名前の行は「○名前」と空白なしで書かれる
+                cur = new(UNKNOWN, "anonymous", p, re.sub(r"^[○〇]\s*", "", s))
+                continue
             cur = new(who or UNKNOWN, "narration", p, re.sub(r"^[○〇]\s*", "", s))
             continue
         if (m := BULLET.match(s)) and cur is not None and cur.mode in ("verbatim", "written") and ctx is None:
@@ -253,10 +280,16 @@ def parse(path: str, style: str = "", titles: tuple[str, ...] = ()) -> tuple[lis
             else:
                 cur = new(UNKNOWN, "anonymous", p, t)
             continue
+        if style == "alone_line" and ctx == "ANON" and re.fullmatch(r"(?:\d{1,2}\s+(?![年月]\s*\d|日)[^\s\d]|\(\d+\)\S)[^。]{1,80}", s):
+            # 匿名の箇条の間の見出し（衛星小委員会 第 36 回の「1 宇宙無人建設革新技術開発」「(3)スターダストプログラム…」）
+            # ＝前の箇条の続きにしない。見出しの後の「・」は匿名のまま（逐語の発言の中では ctx が None＝当たらない）
+            cur = new(UNKNOWN, "narration", p, s)
+            continue
         if style == "anon_marks" and SECTION.match(s.replace("＜", "<").replace("＞", ">")):
             cur, ctx = None, None  # 「<議題2 について>」＝節の見出し（前の箇条の続きにしない）
             continue
-        if m := NOTE.match(s):
+        if (m := NOTE.match(s)) and not (style == "alone_line" and cur is not None and cur.mode == "verbatim"):
+            # 逐語の発言の途中の「※2に書かれているとおり」（宇宙輸送小委員会 第 10 回）は発言の続き＝alone_line では注記にしない
             cur, ctx = new(UNKNOWN, "narration", p, m.group(1)), None
             written_section = "提出のあった" in s
             continue

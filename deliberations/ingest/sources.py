@@ -27,6 +27,11 @@ class Source:
     # 同じ案が回をまたいで何度も配られる会議体（日本成長戦略＝ロードマップ案 324 ページが 3 回）。先に配られた回と
     # 同じ文面のページは検索の単位にしない（文書は目録・list_meeting に残る・直されたページは残る＝build.py）
     dedupe_pages: bool = False
+    # dedupe_pages の比べる範囲（同じ名前の会議体どうしだけで比べる）。空＝日本成長戦略の会議と本部（第 1〜4 便のまま）
+    dedupe_group: str = ""
+    # 資料の提出者を資料名の「…（の）説明資料」「…（団体名）」「…県における…」の型で読み、表紙の行は府省・事務局・大臣の
+    # 型に当たるときだけ使う（当たらない表紙の行＝写真の説明・企業の部門名は既定の事務局にせず不明＝attribution.py）。第 5 便
+    presenter_strict: bool = False
     # ── 第 4 便（2026-11-14）で足した設定。どれも既定のままなら第 1〜3 便の会議体の動きは変わらない ──
     # 一覧が年度ごとのページに分かれる会議体の 2 枚目以降（CSTI）。手元には _index2.html… で置く
     more_index: tuple[str, ...] = ()
@@ -55,6 +60,13 @@ class Source:
     # 記録の見出し・発言者の行で、名前つきの発言者と読む肩書の末尾（区分は決めない＝attribution の規則のまま）。CSTI 本会議に
     # 招いた説明者「【浅川館長】」「【橋本理事長】」。既定に入れない（ほかの会議体の記録の切り方を変えない）
     named_titles: tuple[str, ...] = ()
+    # ── 第 5 便（2026-12-04）で足した設定。既定のままなら第 1〜4 便の会議体の動きは変わらない ──
+    # 記録の出席者欄が「所属：名前、名前」の型（宇宙政策委員会「内閣府宇宙開発戦略推進事務局：龍崎事務局長、鎌田審議官、河原参事官」）
+    # ＝secretariat に当たる所属の「：」の後に書かれた姓の官職（「○龍崎局長」）を事務局と読む（attendee_sections の括弧の型とは別）
+    attendee_colon: bool = False
+    # 記録の出席者欄の「オブザーバー」の節（「(3)オブザーバー」から次の「(4)」まで）に名前が書かれた発言者は不明と読む
+    # （国立研究開発法人の長・総理補佐官＝会議の構成員でも事務局でもヒアリングの説明者でもない＝推定しない・運営者の決定 2026-12-04）
+    observer_unknown: bool = False
 
 
 SOURCES: tuple[Source, ...] = (
@@ -134,6 +146,25 @@ SOURCES: tuple[Source, ...] = (
     Source("meti_defense", "防衛産業ワーキンググループ", "経済産業省",
            "https://www.meti.go.jp/shingikai/mono_info_service/defense_industry_wg/index.html",
            r"/defense_industry_wg/(\d{3})\.html$", r"(?!)", 4, record_style="anon_marks", cover_people=True),
+    # ── 第 5 便（2026-12-04・宇宙政策委員会と部会・小委員会・2024 年以降＝deliberations/docs/第5便_計画.md）──
+    # 内閣府 宇宙開発戦略推進事務局（https://www8.cao.go.jp/space/comittee/＝綴りは comittee のまま）。一覧は表（回数・日時・配付資料・
+    # 議事要旨・議事録）で、記録は一覧にだけある。同じ回に議事録と議事要旨＝議事録のある回の議事要旨は単位にしない（superseded）。
+    # 一覧の回次の無い行（「－」＝宇宙活動法の見直しの中間・最終とりまとめ）は回の型に当たらない＝決定文書は政策主張DB の gov
+    *(Source(org, name, "内閣府", f"https://www8.cao.go.jp/space/comittee/{index}",
+             rf"/space/comittee/{folder}(\d+)/gijisidai\.html$", rf"/space/comittee/{folder}(\d+)/[^/]+\.pdf$", 5,
+             ("内閣府宇宙開発戦略推進事務局", "宇宙開発戦略推進事務局"), min_session=first, record_style="alone_line",
+             member_titles=("委員長", "委員長代理", "部会長", "部会長代理", "主査代理"),
+             attendee_colon=True, observer_unknown=True,
+             dedupe_pages=True, dedupe_group="space", presenter_strict=True)
+      for org, name, index, folder, first in (
+          ("space_committee", "宇宙政策委員会", "space_policy.html", "dai", 109),
+          ("space_anpo", "宇宙政策委員会 宇宙安全保障部会", "anpo.html", "27-anpo/anpo-dai", 59),
+          ("space_minaosi", "宇宙政策委員会 宇宙活動法の見直しに関する小委員会", "minaosi.html", "31-katsudou_minaosi/k_m-dai", 1),
+          ("space_kaisei", "宇宙政策委員会 宇宙活動法改正ワーキンググループ", "kaisei_wg.html", "32-kaisei_wg/k_wg-dai", 1),
+          ("space_yuso", "宇宙政策委員会 宇宙輸送小委員会", "yuso.html", "05-yuso/yuso-dai", 6),
+          # 衛星小委員会は回のフォルダの綴りが途中で変わる（古い回は jissyou-dai・新しい回は eisei-dai）
+          ("space_eisei", "宇宙政策委員会 衛星小委員会", "jissyou.html", "02-jissyou/(?:eisei|jissyou)-dai", 27),
+      )),
 )
 
 BY_ORG = {s.org: s for s in SOURCES}

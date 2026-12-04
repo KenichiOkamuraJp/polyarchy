@@ -132,7 +132,7 @@ def main() -> None:
     dd = sorted((r for r in rows if BY_ORG[r["org"]].dedupe_pages),
                 key=lambda r: (r.get("date") or "", r["org"], r["session_no"], r.get("path") or ""))
     rows = [r for r in rows if not BY_ORG[r["org"]].dedupe_pages] + dd
-    seen: set = set()
+    seen: dict[str, set] = {}  # dedupe_group ごと（宇宙の会議体のページで日本成長戦略のページを落とさない）
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     docs, units = [], []
     for row in rows:
@@ -145,7 +145,8 @@ def main() -> None:
         if row["doc_kind"] == "記録":
             d, u = build_record(row)
         else:
-            d, u = build_material(row, seen if BY_ORG[row["org"]].dedupe_pages else None)
+            src = BY_ORG[row["org"]]
+            d, u = build_material(row, seen.setdefault(src.dedupe_group, set()) if src.dedupe_pages else None)
         docs.append(d)
         units += u
     with DOCUMENTS.open("w", encoding="utf-8") as f:

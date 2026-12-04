@@ -9,6 +9,7 @@
 型に当たらないものは既定にせず不明（誰かが出したと書いてある＝事務局ではない）。
 """
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from deliberations.ingest.extract import page_lines, slide_pages
@@ -30,6 +31,10 @@ EXTERNAL_RE = re.compile(r"株式会社|有限会社|代表取締役|取締役|�
 HEARING_EXTERNAL_RE = re.compile(r"研究所|教授|弁護士|組合|連盟|(県|市|町|村)$")
 # 大臣の科学技術顧問（CSTI の有識者議員懇談会の「沖外務大臣科技顧問」）＝SEIMU_RE の「大臣」に当てない
 ADVISER_RE = re.compile(r"(科技|科学技術)顧問$")
+# 宇宙政策委員会と部会・小委員会（Source.attendee_colon・observer_unknown の会議体）だけで使う型
+STAFF_RE = re.compile(r"(参事官補佐|補佐|首席事務官|事務官|企画官|専門官|主査|研修員)$")
+SPACE_AGENCY_RE = re.compile(r"^(JAXA|宇宙航空研究開発機構|CONSEO)")  # CONSEO＝衛星地球観測コンソーシアム（官民の協議体）
+LOCAL_GOV_RE = re.compile(r"^(北海道|東京都|大阪府|京都府|[^\s省庁府]{2,3}県|[^\s省庁府県]{2,4}[市町村])(?!民|場)")
 DATE_RE = re.compile(r"(\d{4}|令和\s*(\d+|元)|[○〇]+)\s*年\s*[\d○〇]+\s*月(\s*[\d○〇]+\s*日)?")
 
 
@@ -62,6 +67,55 @@ def _in_secretariat_section(surname: str, head_text: str) -> bool:
     return any(surname in seg for seg in re.findall(r"\(事務局\)(.*?)(?=\((?:委員等|関係者|有識者|説明者)\)|$)", h))
 
 
+def _listed_after_colon(surname: str, head_text: str, src: Source) -> bool:
+    """出席者欄の「所属：名前、名前」の型で、その会議の事務局の所属（src.secretariat）の「：」の後から、次の節の見出し
+    （「(3)」「（３）」）か次の「所属：」までに、または「(4)事務局」の節に、その姓が書かれているか
+    （Source.attendee_colon＝宇宙政策委員会と部会・小委員会）。"""
+    if not surname or not src.secretariat:
+        return False
+    h = unicodedata.normalize("NFKC", _ns(head_text))
+    # 部会・小委員会の型＝「(4)事務局 宇宙開発戦略推進事務局 風木局長、…」「(2)事務局(宇宙開発戦略推進事務局)…」の節（次の「(5)」まで）
+    heads = "|".join(["事務局"] + [re.escape(unicodedata.normalize("NFKC", _ns(x))) for x in src.secretariat])
+    if any(surname in seg for seg in re.findall(r"\(\d+\)(?:" + heads + r")(.*?)(?=\(\d+\)|$)", h)):
+        return True  # 「(3)宇宙開発戦略推進事務局 風木事務局長、…」と節の見出しが事務局の名の回もある
+    for name in src.secretariat:
+        for seg in re.findall(re.escape(unicodedata.normalize("NFKC", _ns(name))) + r"[:](.*?)(?=\(\d+\)|[^、:()]{2,40}[:]|$)", h):
+            if surname in seg:
+                return True
+    return False
+
+
+def _observer_section(head_text: str) -> str:
+    """出席者欄の「オブザーバー」の節（「(3)オブザーバー」から次の「(4)」の見出しまで）。無ければ空。"""
+    h = unicodedata.normalize("NFKC", _ns(head_text))
+    m = re.search(r"\(\d+\)オブザーバー?(.*?)(?=\(\d+\)|$)", h)  # 「(2)オブザーバ」と書く回もある
+    return m.group(1) if m else ""
+
+
+def _sections(head_text: str, title_re: str) -> list[str]:
+    """出席者欄の「(N)<見出し>」の節（次の「(N)」まで）。"""
+    h = unicodedata.normalize("NFKC", _ns(head_text))
+    return re.findall(r"\(\d+\)(?:" + title_re + r")(.*?)(?=\(\d+\)|$)", h)
+
+
+def _listed_under_agency(speaker: str, head_text: str, src: Source) -> bool:
+    """「石井副理事長」＝出席者欄で「宇宙航空研究開発機構(JAXA):石井副理事長」と JAXA の所属の直後に書かれた名前か。"""
+    if KOSEI_RE.search(speaker) or any(speaker.endswith(t) for t in src.member_titles) or len(speaker) < 3:
+        return False
+    h = unicodedata.normalize("NFKC", _ns(head_text))
+    segs = re.findall(r"宇宙航空研究開発機構(?:\(JAXA\))?:([^:()]{0,40})", h)  # 「所属:名前」の型だけ（議題の一覧の機構名は見ない）
+    return any(seg.startswith(speaker[:2]) for seg in segs)
+
+
+def _is_observer(speaker: str, head_text: str, src: Source) -> bool:
+    """発言者の頭の 2〜4 字（姓）が、出席者欄のオブザーバーの節に書かれているか（Source.observer_unknown）。
+    委員・部会長などの構成員の肩書の発言者は見ない（オブザーバーと同じ姓の委員がいる＝「石井委員」と「石井理事」）。"""
+    if KOSEI_RE.search(speaker) or any(speaker.endswith(t) for t in src.member_titles) or speaker.endswith("大臣"):
+        return False  # 大臣は政務（第 117 回は出席者欄のオブザーバーの節に宇宙政策担当大臣が載る）
+    seg = _observer_section(head_text)
+    return bool(seg) and any(speaker[:k] in seg for k in (4, 3, 2) if len(speaker) > k)
+
+
 # ── 発言者の区分 ───────────────────────────────────────────────────────────
 
 def speaker_role(speaker: str, src: Source, head_text: str = "") -> str:
@@ -69,6 +123,20 @@ def speaker_role(speaker: str, src: Source, head_text: str = "") -> str:
     s = _ns(speaker)
     if not s or s == UNKNOWN:
         return UNKNOWN
+    if src.observer_unknown and _is_observer(s, head_text, src):
+        return UNKNOWN  # 出席者欄のオブザーバー（JAXA の理事長・総理補佐官）＝区分は推定しない（運営者の決定 2026-12-04）
+    if src.observer_unknown and (SPACE_AGENCY_RE.match(s) or _listed_under_agency(s, head_text, src)):
+        return UNKNOWN  # 「JAXA森部長」「石井副理事長」＝国立研究開発法人（府省ではない）＝オブザーバーと同じく区分は推定しない
+    if (src.attendee_colon and (OFFICIAL_RE.search(s) or STAFF_RE.search(s))
+            and (sur := STAFF_RE.sub("", OFFICIAL_RE.sub("", s)))
+            and any(sur in seg for seg in _sections(head_text, "有識者|講演者|説明者"))):
+        return GAIBU  # 「鈴木事務局長」＝出席者欄の「(4)有識者 ASTEC 鈴木事務局長」（構成員でない出席者）＝官職の語で府省にしない
+    if src.attendee_colon and STAFF_RE.search(s) and _listed_after_colon(STAFF_RE.sub("", s), head_text, src):
+        return JIMU  # 「大段補佐」「宮下参事官補佐」「相川企画官」＝出席者欄の事務局の節に書かれた名前（「主査」も委員より先に見る）
+    if src.attendee_colon and STAFF_RE.search(s) and re.match(r"^[^\s、]{1,8}?(省|庁)", s):
+        return FUSHO  # 「文部科学省近藤企画官」＝府省の名が付いた職員
+    if src.attendee_colon and LOCAL_GOV_RE.match(s) and not KOSEI_RE.search(s):
+        return GAIBU  # 「和歌山県大原課長」＝射場の取組を説明した自治体（構成員でない出席者）＝官職の「課長」で府省にしない
     if s.endswith("氏") and (g := re.search(r"\(" + re.escape(s[:-1]) + r"([^()]{1,60})\)", _ns(head_text))):
         # 「○長澤仁志氏」＝出席者欄の「(長澤 仁志 一般社団法人日本船主協会会長)」の所属で読む
         org = g.group(1)
@@ -103,6 +171,8 @@ def speaker_role(speaker: str, src: Source, head_text: str = "") -> str:
             return JIMU  # 「大平参事官」＝出席者欄の（事務局）の節に書かれた名前
         if src.attendee_sections and _listed_as_secretariat(OFFICIAL_RE.sub("", s), head_text):
             return JIMU  # 「嶋崎参事官」＝出席者欄の事務局の節に書かれた名前
+        if src.attendee_colon and _listed_after_colon(OFFICIAL_RE.sub("", s), head_text, src):
+            return JIMU  # 「龍崎局長」＝出席者欄の「内閣府宇宙開発戦略推進事務局：龍崎事務局長、…」に書かれた名前
         # 「濱野事務局長」のように所属が無いときは、出席者欄で同じ姓の肩書を読む
         sur = OFFICIAL_RE.sub("", s)
         m = re.search(re.escape(sur) + r".{0,6}?([^\s]{0,40}?" + OFFICIAL_RE.pattern.rstrip("$") + ")", _ns(head_text)) if sur else None
@@ -307,8 +377,81 @@ def origin_of(path: str) -> tuple[str, str]:
     return "", ""
 
 
+def _strict_org(org: str, src: Source) -> str | None:
+    """Source.presenter_strict の資料名に書かれた提出者 → 区分（None＝資料名では決めない）。"""
+    o = _ns(unicodedata.normalize("NFKC", org))
+    if o in ("事務局", "宇宙事務局") or _is_secretariat(o, src):
+        return JIMU
+    if SPACE_AGENCY_RE.match(o) or "宇宙航空研究開発機構" in o:
+        return UNKNOWN  # JAXA・CONSEO＝発言者と同じく区分は推定しない
+    if re.search(r"(省|庁|内閣府)$", o) or o in ("内閣衛星情報センター", "内閣官房"):
+        return FUSHO
+    if EXTERNAL_RE.search(o) or re.search(r"\(株\)|(県|市|町|村)$|^北海道", o):
+        return GAIBU
+    return UNKNOWN
+
+
+def _strict_by_name(name: str, src: Source) -> Presenter | None:
+    """宇宙政策委員会と部会・小委員会の資料名の型（「三菱重工業株式会社の説明資料」「基盤技術の開発戦略（ASTEC）」
+    「…について【経済産業省】」「鹿児島県における射場に関する取組と課題」「…和歌山県発表資料」）。"""
+    n = re.sub(r"\s", "", unicodedata.normalize("NFKC", clean_name(name)))
+    n = re.sub(r"[①-⑳]$|\d$", "", n)
+    n = re.sub(r"^第\d+回\S*?(委員会|部会)(?=\S)", "", n)  # 「第7回宇宙輸送小委員会和歌山県発表資料」
+    pats = [r"^(.+?)の?説明資料$",
+            r"(?:\(|【)([^()【】]*(?:\([^()]*\)[^()【】]*)?)(?:\)|】)$",           # 末尾の（団体名）【府省名】
+            r"^(.+?\([A-Za-z][A-Za-z\-]{2,11}\))(?:の紹介|による|「)",            # 「…コンソーシアム(CONSEO)による」
+            r"^((?:北海道|福島・)?[^\s・]{0,5}(?:県|市|町|村)|北海道)(?:における|の取組)",
+            r"(\S{2,4}(?:県|市|町|村))発表資料$",
+            r"((?:外務|総務|防衛|文部科学|経済産業|国土交通|農林水産|環境|厚生労働|法務|財務)省|[^\sにたる]{1,4}庁)の取組",  # 「…に係る防衛省の取組」
+            r"^(JAXA)における"]                                                     # 「JAXA における宇宙安全保障に関する取組」
+    for k, pat in enumerate(pats):
+        if not (m := re.search(pat, n)):
+            continue
+        org = "担当省庁" if m.group(1).endswith("担当省庁") else m.group(1)  # 「…進捗報告 担当省庁説明資料」
+        if k == 1 and not (re.search(r"(省|庁)$|\(株\)|株式会社|^[A-Za-z][A-Za-z\-]{2,11}$", org) or EXTERNAL_RE.search(org)):
+            continue  # 「（案）」「（概要）」「（COPUOS）参加結果」などは提出者ではない
+        typ = _strict_org(org, src)
+        if typ:
+            return Presenter(typ, org, "資料名", "資料名の提出者（「…の説明資料」「…（団体名）」「…県における…」）＝第 5 便の会議体")
+    return None
+
+
+def _strict_cover_org(path: str, src: Source) -> Presenter | None:
+    """表紙（1 ページ目の上の 16 行）の組織・人の行（第 5 便の会議体だけ）：「国立研究開発法人宇宙航空研究開発機構」「CONSEO」
+    ＝不明（区分は推定しない）・「ESRIジャパン株式会社」「委託事業者:GITAI Japan株式会社」「防衛研究所 福島康仁」「千葉工業大学」
+    「和歌山県商工労働部…」＝外部・「文部科学省研究開発局」「気象庁情報基盤部…」「内閣官房国家情報局」＝府省。
+    題名の行（「…について」「…による…」）・図の箇条（「•」）・「契約相手方:…」・写真の説明は読まない。名簿の見出し
+    （「構成委員」「検討事項」）から後は読まない（構成員の所属を提出者と読まない）。"""
+    for ln in [x.strip() for x in page_lines(path, 1)[:16] if x.strip()]:
+        s = _ns(unicodedata.normalize("NFKC", ln))
+        if re.match(r"^(構成委員|構成員|委員名簿|検討事項|出席者)", s):
+            break
+        if s == "国立研究開発法人":
+            continue  # 「国立研究開発法人」「宇宙航空研究開発機構」と 2 行に割れる表紙＝次の行で読む
+        if len(s) > 40 or re.search(r"[、。「」]", s) or _is_meeting_line(ln, src) or DATE_RE.search(s) and len(s) <= 16:
+            continue
+        if m := re.match(r"委託事業者[:：](.+)$", s):
+            return Presenter(GAIBU, m.group(1), "表紙", "表紙の「委託事業者:…」（第 5 便）")
+        if re.match(r"^[•・◆■□●○◎※▶➢]", s) or ":" in s or re.search(r"(について|による|に向けて|の方向性|における|成果報告|府省等|関係省庁|大臣会合)", s):
+            continue  # 題名の行・図の箇条・「契約相手方:…」
+        if re.search(r"宇宙航空研究開発機構|^JAXA$|CONSEO", s):
+            return Presenter(UNKNOWN, ln, "表紙", "表紙の JAXA・CONSEO の行＝区分は推定しない（第 5 便）")
+        if EXTERNAL_RE.search(s) or re.search(r"研究所|教授|研究員|CEO|代表|^\S{2,3}県\S*(部|課|局)", s):
+            return Presenter(GAIBU, ln, "表紙", "表紙の企業・大学・研究所・自治体の行（第 5 便）")
+        if not s.startswith("(") and re.match(r"^(内閣官房|[^\s]{1,6}(省|庁))\S{0,20}(局|部|課|室|センター)?$", s):
+            return Presenter(FUSHO, ln, "表紙", "表紙の府省の行（第 5 便）")
+    return None
+
+
+_STRICT_COVER_OK = re.compile(r"^((内閣府)?宇宙開発戦略推進事務局.*|内閣府.*|推進事務局|宇宙開発戦略本部|内閣衛星情報センター|"
+                              r"[^\sをがのに]{2,10}(省|庁)(\S{0,15}(局|部|課|室))?|[^\sをがのに前]{0,12}大臣)$")
+
+
 def material_presenter(row: dict, src: Source) -> Presenter:
     """目録の 1 行（資料・参考資料）→ 提出者。"""
+    if src.presenter_strict and (sp := _strict_by_name(row.get("material_name", ""), src)):
+        sp.origin_body, sp.origin_basis = origin_of(row["path"])
+        return sp
     name = _ns(clean_name(row.get("material_name", "")))
     p = by_name(row.get("material_name", ""), src)
     if not p and (re.search(r"名簿", name) or re.search(r"(会議|本部|チーム)構成員$", name)):
@@ -319,6 +462,27 @@ def material_presenter(row: dict, src: Source) -> Presenter:
         b = by_body(row["path"], src)
         res = Presenter(KOSEI, b.presenter if b else UNKNOWN, "資料名" if not b else "本文",
                         p.rule + ("／" + b.rule if b else ""), page_presenters=b.page_presenters if b else {})
+    elif src.presenter_strict and (c := by_cover(row["path"], src)):
+        pres = _ns(unicodedata.normalize("NFKC", c.presenter))
+        pres = re.sub(r"^[\d.]+", "", DATE_RE.sub("", pres, count=1) if DATE_RE.match(pres) else pres)
+        if len(pres) == 1:  # 表紙の「防」「衛」「省」が 1 字ずつの行＝続く 1 字の行を合わせる
+            ls = [_ns(x) for x in page_lines(row["path"], 1)]
+            k = max(i for i, x in enumerate(ls) if x == pres)
+            j = k
+            while j > 0 and len(ls[j - 1]) == 1:
+                j -= 1
+            pres = "".join(ls[j:k + 1])
+            c = Presenter(c.presenter_type, pres, c.basis, c.rule + "（1 字ずつの行を合わせた）", evidence=c.evidence)
+        if SPACE_AGENCY_RE.search(pres) or "宇宙航空研究開発機構" in pres:
+            res = Presenter(UNKNOWN, c.presenter, "表紙", "表紙の提出者の行が JAXA・CONSEO＝区分は推定しない（第 5 便）")
+        elif _STRICT_COVER_OK.match(pres):
+            res = c
+        elif co := _strict_cover_org(row["path"], src):
+            res = co
+        else:
+            res = Presenter(UNKNOWN, c.presenter, "表紙", "表紙の行が府省・事務局・大臣の型に当たらない（写真の説明・企業の部門名など）＝既定にしない（第 5 便）")
+    elif src.presenter_strict and (co := _strict_cover_org(row["path"], src)):
+        res = co
     else:
         res = by_cover(row["path"], src) or (by_cover_people(row["path"], src) if src.cover_people else None) or \
             by_body(row["path"], src) or \

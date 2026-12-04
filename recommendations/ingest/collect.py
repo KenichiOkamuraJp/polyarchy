@@ -1239,7 +1239,8 @@ def _pinned_index(source: str) -> list[dict]:
         if pdf_url not in links:
             raise RuntimeError(f"{page} に {pdf_url} へのリンクが無い（移転・改正で差し替え＝PINNED_GOV を直す）")
         entries.append({"source": source, "num": num, "title": f"{title}（{_reiwa(iso)}{by}）", "date": iso,
-                        "doc_type": "方針", "pdf_url": pdf_url, "html_url": None, "cover_date": iso})
+                        "doc_type": SPACE_DOC_TYPE.get(source, "方針"), "pdf_url": pdf_url, "html_url": None,
+                        "cover_date": iso})
     return entries
 
 
@@ -1324,6 +1325,120 @@ def _title_with_subtitle(pdf_path: Path, title: str) -> str:
     return title
 
 
+# --- 宇宙政策の決定文書（2026-12-04 追加＝収録拡充計画_宇宙政策の決定文書.md）。取得元は内閣府の宇宙政策のページ。本文だけ。
+#   系統名に「_」を入れない（qdrant_ingest.issuer_of はファイル名を「_」で切った 2 つ目で系統を引く）。
+#   - spaceplan    宇宙基本計画（全版）           keikaku.html の見出し「宇宙基本計画（令和5年6月13日 閣議決定）」→「本文」「和文」
+#   - spacekoutei  工程表（今の計画より後の版）     同じページの見出し「工程表（令和7年12月23日 宇宙開発戦略本部決定）」→「本文」
+#   - spacejuten   工程表改訂に向けた重点事項（同上） kettei.html の見出し「重点事項（令和8年6月12日 宇宙開発戦略本部決定）」→「本文」
+#   - spaceanpo    宇宙安全保障構想               anpo.html の見出し →「本文（PDF…）」（英文・概要は採らない）
+#   - spacegijutu  宇宙技術戦略（全版）           gijutu.html の見出し「宇宙技術戦略（令和７年度改訂）（令和8年2月24日 宇宙政策委員会）」→「本文」
+#   - spacekikin   宇宙戦略基金 基本方針（全版）    kikin.html のリンクの文字「宇宙戦略基金　基本方針（令和8年2月25日改定）」
+#   - spacetansa   国際宇宙探査への参画方針         kettei.html のリンクの文字に題と決定日
+#   - spaceminaosi 宇宙活動法の見直しのとりまとめ   小委員会の会議の一覧の回次の無い行（日付が別のセル）＝PINNED_GOV
+# 見出しの日付は掲載ページから読み（新しい版が載れば新着に出る）、取った PDF の 1 頁目で照合する（_cover_date_ok）。
+SPACE_BASE = "https://www8.cao.go.jp/space/"
+SPACE_PLAN_FROM = "2023-06-13"  # 工程表・重点事項は今の宇宙基本計画（この日）より後に決まった版だけ（計画 §1）
+# 系統 → (掲載ページ, 見出しの正規表現〔グループ 1＝括弧の中＝日付と決定主体〕, 本文のリンクの文字, 見出しを探す先〔text＝地の文/link＝リンクの文字〕, 題の頭, 日付の下限)
+SPACE_SOURCES: dict[str, tuple[str, str, str, str, str, str]] = {
+    "spaceplan": ("plan/keikaku.html", r"宇宙基本計画[（(]([^（()）]*?(?:閣議決定|本部決定))[）)]", r"^(本文|和文)[（(]PDF", "text",
+                  "宇宙基本計画", ""),
+    "spacekoutei": ("plan/keikaku.html", r"工程表[（(]([^（()）]*?本部決定)[）)]", r"^(本文|工程表)[（(]PDF", "text",
+                    "宇宙基本計画工程表", SPACE_PLAN_FROM),
+    "spacejuten": ("decision/kettei.html", r"重点事項[（(]([^（()）]*?本部決定)[）)]", r"^本文[（(]PDF", "text",
+                   "宇宙基本計画工程表改訂に向けた重点事項", SPACE_PLAN_FROM),
+    "spaceanpo": ("anpo/anpo.html", r"宇宙安全保障構想[（(]([^（()）]*?本部決定)[）)]", r"^本文[（(]PDF", "text",
+                  "宇宙安全保障構想", ""),
+    "spacegijutu": ("gijutu/gijutu.html", r"宇宙技術戦略((?:[（(][^（()）]*?改訂[）)])?)[（(]([^（()）]*?宇宙政策委員会)[）)]", r"^本文[（(]PDF",
+                    "text", "宇宙技術戦略", ""),
+    "spacekikin": ("kikin/kikin.html", r"^宇宙戦略基金\s*基本方針[（(]([^（()）]*?(?:決定|改定))[）)]", "", "link",
+                   "宇宙戦略基金 基本方針", ""),
+    "spacetansa": ("decision/kettei.html", r"^米国提案による国際宇宙探査への日本の参画方針[（(]([^（()）]*?本部決定)[）)]", "", "link",
+                   "米国提案による国際宇宙探査への日本の参画方針", ""),
+}
+PINNED_GOV["spaceminaosi"] = [
+    ("20250325", SPACE_BASE + "comittee/minaosi.html", "31-katsudou_minaosi/k_m-chukan/honbun.pdf",
+     "宇宙活動法の見直しの基本的方向性 中間とりまとめ", "2025-03-25", " 宇宙政策委員会 基本政策部会 宇宙活動法の見直しに関する小委員会"),
+    ("20251209", SPACE_BASE + "comittee/minaosi.html", "31-katsudou_minaosi/k_m-saisyu/honbun.pdf",
+     "宇宙活動法の見直しの基本的方向性 最終とりまとめ", "2025-12-09",
+     " 宇宙政策委員会 宇宙活動法の見直しに関する小委員会・宇宙活動法改正ワーキンググループ"),
+]
+# 掲載ページにあっても採らない版（理由つき・起動のたびに表示）。2009 年版の宇宙基本計画は PDF のフォントの対応表が壊れていて、
+# 本文の文字が取れない（74 頁・和文の字が 1%＝文字化け。2026-12-04）＝取り込まない（OCR はしない＝推定で本文を作らない）
+SPACE_SKIP = {("spaceplan", "2009-06-02"): "本文の文字が取れない（PDF のフォントの対応表が壊れている）"}
+SPACE_DOC_TYPE = {"spaceminaosi": "報告書"}  # 審議会の小委員会のとりまとめ（inno と同じ）。ほかは方針
+# 別の文書の日付つきの見出し（「工程表（令和7年12月23日 宇宙開発戦略本部決定）」）＝自分の見出しでなければ、その後のリンクを付けない
+SPACE_OTHER_HEAD = r"[（(][^（()）]*?(?:令和|平成)[^（()）]*?(?:決定|改定|委員会)[）)]"
+
+
+def _jdate(iso: str) -> str:
+    """題に書く和暦（平成・令和・元年）。_reiwa は令和だけ（既存の系統の題を変えないため別にした）。"""
+    y, mo, d = int(iso[:4]), int(iso[5:7]), int(iso[8:10])
+    era, yy = ("令和", y - 2018) if iso >= "2019-05-01" else ("平成", y - 1988)
+    return f"{era}{'元' if yy == 1 else yy}年{mo}月{d}日"
+
+
+def _space_items(page: str) -> list[tuple[str, str, str]]:
+    """掲載ページの本文（id=contents）を頭から読み、PDF のリンクごとに (直前の地の文, リンクの文字, 絶対 URL) を返す。
+    直前の地の文＝前の PDF のリンクから、このリンクまでの間の地の文（NFKC・空白を 1 つに）。"""
+    soup = BeautifulSoup(_get(page).text, "html.parser")
+    root = soup.find(id="contents") or soup
+    out, buf = [], []
+    for node in root.descendants:
+        if getattr(node, "name", None) == "a" and node.get("href"):
+            url = urljoin(page, node["href"])
+            if url.lower().endswith(".pdf"):
+                text = " ".join(unicodedata.normalize("NFKC", " ".join(buf)).split())
+                out.append((text, " ".join(unicodedata.normalize("NFKC", node.get_text()).split()), url))
+                buf = []
+        elif isinstance(node, str) and not any(getattr(p, "name", None) == "a" for p in node.parents):
+            buf.append(str(node))
+    return out
+
+
+def _space_index(source: str) -> list[dict]:
+    """宇宙政策の 1 系統。見出し（地の文）の後の PDF のうち本文のリンクを、見出しごとに 1 本だけ採る（0 本・2 本以上は止める）。
+    見出しの無い地の文に題の語だけがある（パンフレット・英文の節）と、その後のリンクはどの見出しにも付けない。"""
+    path, head_re, body_re, where, name, since = SPACE_SOURCES[source]
+    page = SPACE_BASE + path
+    found: dict[str, list[tuple[str, str]]] = {}  # 括弧の中 → [(url, 版の名)]
+    current, version = None, ""
+    for text, label, url in _space_items(page):
+        if where == "link":
+            m = re.search(head_re, label)
+            if m:
+                found.setdefault(m.group(1), []).append((url, ""))
+            continue
+        ms = list(re.finditer(head_re, text))
+        if ms:
+            m = ms[-1]
+            current, version = (m.group(2), m.group(1)) if source == "spacegijutu" else (m.group(1), "")
+            version = version.replace("(", "（").replace(")", "）")
+        elif (re.search(SPACE_OTHER_HEAD, text) or name.split("工程表")[0] in text
+              or (source == "spacekoutei" and "工程表" in text)):
+            current = None  # 別の文書の見出し・題の語はあるが日付の見出しではない（パンフレット・英文・意見募集）
+        if current and re.search(body_re, label):
+            found.setdefault(current, []).append((url, version))
+    entries = []
+    for paren, hits in found.items():
+        iso = _wareki_to_iso(paren)
+        if not iso:
+            raise RuntimeError(f"{page}: 見出しの日付が読めない: {paren}")
+        if since and iso <= since:
+            continue
+        if (source, iso) in SPACE_SKIP:
+            print(f"  - 採らない gov:{source} {iso}: {SPACE_SKIP[(source, iso)]}")
+            continue
+        if len({u for u, _ in hits}) != 1:
+            raise RuntimeError(f"{page}: 「{paren}」の本文の PDF が {len(hits)} 本（1 本でない＝選ばない）")
+        url, version = hits[0]
+        decided = re.sub(r"^.*?日\s*", "", paren).strip()  # 「閣議決定」「宇宙開発戦略本部決定」「改定」「宇宙政策委員会」
+        entries.append({"source": source, "num": iso.replace("-", ""), "date": iso,
+                        "doc_type": SPACE_DOC_TYPE.get(source, "方針"),
+                        "title": f"{name}{version}（{_jdate(iso)} {decided}）".replace(" ）", "）"),
+                        "pdf_url": url, "html_url": None, "cover_date": iso})
+    return sorted(entries, key=lambda e: e["date"])
+
+
 # 系統を足したら recommendations/ingest/qdrant_ingest.py の ISSUER_OF_GOV_PREFIX にも足す（無いと取り込みが
 # 「issuer 判別不能」で止まる＝2026-10-07 に juten・dsgl で踏んだ）。
 GOV_SOURCES = {"cefp": gov_cefp_index, "kisei": gov_kisei_index,
@@ -1332,6 +1447,7 @@ GOV_SOURCES = {"cefp": gov_cefp_index, "kisei": gov_kisei_index,
                "dsgl": gov_dsgl_index, "juten": gov_juten_index, "seicho": gov_seicho_index, "aigl": gov_aigl_index,
                "kihon": gov_kihon_index, "togo": gov_togo_index, "moonshot": gov_moonshot_index,
                **{src: (lambda s=src: _pinned_index(s)) for src in PINNED_GOV},
+               **{src: (lambda s=src: _space_index(s)) for src in SPACE_SOURCES},
                "inno": gov_inno_index}  # inno（経済産業省）は最後＝チャレンジで止まってもほかの系統は取り終えている
 
 
