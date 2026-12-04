@@ -480,7 +480,9 @@ def material_presenter(row: dict, src: Source) -> Presenter:
         elif co := _strict_cover_org(row["path"], src):
             res = co
         else:
-            res = Presenter(UNKNOWN, c.presenter, "表紙", "表紙の行が府省・事務局・大臣の型に当たらない（写真の説明・企業の部門名など）＝既定にしない（第 5 便）")
+            # 名前も不明＝型に当たらない行（写真の説明「締めくくり発言をする城内大臣」・題の一部）を提出者の名前として返さない
+            res = Presenter(UNKNOWN, UNKNOWN, "表紙", "表紙の行が府省・事務局・大臣の型に当たらない（写真の説明・企業の部門名など）＝既定にしない（第 5 便）",
+                            evidence=c.evidence or c.presenter)
     elif src.presenter_strict and (co := _strict_cover_org(row["path"], src)):
         res = co
     else:
