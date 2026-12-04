@@ -123,7 +123,7 @@ Chroma 経路はバッチ2 段4〔2026-08-28〕で全廃＝v5 データは S3 `d
 
 | ゲート | 基準（v7） |
 |---|---|
-| `python -m recommendations.eval.eval --retrieval-only --eval-set both` | hit@5 85.7% / MRR 0.703（175 問・ミス 25。2026-12-03 に新着の取込で改定＝経緯は[残タスク §E-B53](docs/残タスク.md#e-b53)） |
+| `python -m recommendations.eval.eval --retrieval-only --eval-set both` | hit@5 85.8% / MRR 0.702（183 問・ミス 26。2026-12-04 に宇宙の決定文書 21 本の取込で改定＝経緯は[残タスク §E-B54](docs/残タスク.md#e-b54)・前回は [§E-B53](docs/残タスク.md#e-b53)） |
 | `python -m recommendations.eval.eval --filter-eval` | フィルタ 27/27 ＋ 層ゲート PASS |
 | `python -m recommendations.eval.multistage_eval` | 網羅 100% / 集約棄却 12/12 / 答え可能 3/3（答え可能は本番の入口 orchestrate で測る。集約棄却は判定方針の回帰テスト＝covered は「絞り込みの範囲で 1 件以上返った」の意で関連度の閾値は無い） |
 | `python -m recommendations.eval.mcp_smoke` | MCP 疎通・層公開固定・stdout クリーン |
