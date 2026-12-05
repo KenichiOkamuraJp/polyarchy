@@ -111,8 +111,20 @@ variable "tunnel_hostname_deliberations" {
   default     = ""
 }
 
+variable "enable_intlstats_app" {
+  description = "海外統計DB（intlstats）の MCP サーバ(:8769)を常駐させるか（別プロセス・モデル不要・ランタイム秘密なし）。既定 false。"
+  type        = bool
+  default     = false
+}
+
+variable "tunnel_hostname_intlstats" {
+  description = "intlstats MCP を出す公開ホスト名（enable_intlstats_app=true のとき ingress に追加）。"
+  type        = string
+  default     = ""
+}
+
 variable "mcp_http_host" {
-  description = "MCP サーバ 4 本の待受アドレス（deploy.env の MCP_HTTP_HOST）。既定 127.0.0.1＝トンネル経由だけで直露出しない。トンネルを使わず VPC 内から受ける構成でだけ変える（そのときは入口の守りをセキュリティグループで別に持つ）。"
+  description = "MCP の各サービスの待受アドレス（deploy.env の MCP_HTTP_HOST）。既定 127.0.0.1＝トンネル経由だけで直露出しない。トンネルを使わず VPC 内から受ける構成でだけ変える（そのときは入口の守りをセキュリティグループで別に持つ）。"
   type        = string
   default     = "127.0.0.1"
 }

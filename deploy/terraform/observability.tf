@@ -1,6 +1,6 @@
 # ── 運用（監視・アラーム）＝運用設計 §1.1/§1.2（A1 で導入・2026-08-28）─────────
 # メトリクスは箱の health スクリプト（bootstrap ⑪・毎分）が namespace=polyarchy へ送る：
-#   health{service=mcp|stats|companies|deliberations}＝1/0・disk_used_percent{service=box}・
+#   health{service=mcp|stats|companies|deliberations|intlstats}＝1/0・disk_used_percent{service=box}・
 #   mem_available_percent{service=box}・service_restarts{service=box}（前の分からの自動再起動の回数）。
 #   定期実行のユニットの失敗は unit_failed{service=box}（polyarchy-unit-failed@.service）・自動適用は dataapply{service=box}。
 #   外からの到達の確認（polyarchy-edgeprobe・5 分ごと）は edge{service=<サービス>}・idp_reachable{service=box}＝1/0。
@@ -44,6 +44,13 @@ resource "aws_cloudwatch_log_group" "companies" {
 resource "aws_cloudwatch_log_group" "deliberations" {
   count             = var.enable_deliberations_app ? 1 : 0
   name              = "polyarchy/deliberations"
+  retention_in_days = 30
+  tags              = var.extra_tags
+}
+
+resource "aws_cloudwatch_log_group" "intlstats" {
+  count             = var.enable_intlstats_app ? 1 : 0
+  name              = "polyarchy/intlstats"
   retention_in_days = 30
   tags              = var.extra_tags
 }
@@ -138,6 +145,24 @@ resource "aws_cloudwatch_metric_alarm" "health_deliberations" {
   namespace           = "polyarchy"
   metric_name         = "health"
   dimensions          = { service = "deliberations" }
+  statistic           = "Minimum"
+  period              = 60
+  evaluation_periods  = 3
+  threshold           = 1
+  comparison_operator = "LessThanThreshold"
+  treat_missing_data  = "breaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+  ok_actions          = [aws_sns_topic.alerts.arn]
+  tags                = var.extra_tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "health_intlstats" {
+  count               = var.enable_intlstats_app ? 1 : 0
+  alarm_name          = "${var.project}-${var.environment}-health-intlstats"
+  alarm_description   = "intlstats(:8769) の /healthz が 3 分連続で失敗（または無応答）"
+  namespace           = "polyarchy"
+  metric_name         = "health"
+  dimensions          = { service = "intlstats" }
   statistic           = "Minimum"
   period              = 60
   evaluation_periods  = 3
@@ -248,7 +273,8 @@ locals {
     { mcp = aws_cloudwatch_log_group.mcp.name },
     var.enable_stats_app ? { stats = aws_cloudwatch_log_group.stats[0].name } : {},
     var.enable_companies_app ? { companies = aws_cloudwatch_log_group.companies[0].name } : {},
-    var.enable_deliberations_app ? { deliberations = aws_cloudwatch_log_group.deliberations[0].name } : {}
+    var.enable_deliberations_app ? { deliberations = aws_cloudwatch_log_group.deliberations[0].name } : {},
+    var.enable_intlstats_app ? { intlstats = aws_cloudwatch_log_group.intlstats[0].name } : {}
   )
 }
 

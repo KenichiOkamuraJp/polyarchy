@@ -32,7 +32,7 @@ from pathlib import Path
 from polyarchy_common.capture import load_records
 from polyarchy_common.logsetup import configure_quiet_logging, get_logger
 from polyarchy_common.usage_report import (companies_enabled, deliberations_enabled, freshness_summary,
-                                           healthz_targets, pct, probe_healthz)
+                                           healthz_targets, intlstats_enabled, pct, probe_healthz)
 
 configure_quiet_logging()
 log = get_logger("polyarchy.ops_dashboard")
@@ -52,8 +52,9 @@ DELIB_BUNDLE_PATH = ROOT / "deliberations" / "data" / "bundle" / "deliberations_
 FUELSYNC_DIR = ROOT / "ops" / "dashboard" / "fuelsync"  # deploy/bootstrap/fuelsync.sh が書く（2026-10-01）
 CGROUP_ROOT = Path("/sys/fs/cgroup")
 MEMINFO_PATH = Path("/proc/meminfo")
-MEMORY_UNITS = ("polyarchy-mcp", "polyarchy-stats", "qdrant")  # ＋ companies・deliberations（有効な箱のみ）
-FUELSYNC_SERVICES = ("recommendations", "stats", "companies", "deliberations")
+MEMORY_UNITS = ("polyarchy-mcp", "polyarchy-stats", "qdrant")  # ＋ opt-in のサービス（有効な箱のみ＝optional_units）
+FUELSYNC_SERVICES = ("recommendations", "stats", "companies", "deliberations", "intlstats")
+INTL_SERIES_PATH = ROOT / "intlstats" / "data" / "registry" / "series.jsonl"   # 海外統計DB の登録簿（行数だけ読む）
 DELIB_UNITS = ("polyarchy-deliberations", "qdrant-deliberations")  # 審議会DB は MCP と専用 Qdrant の 2 つ
 UNITS = ("qdrant", "polyarchy-mcp", "polyarchy-stats", "cloudflared",
          "polyarchy-health.timer", "polyarchy-fuelsync.timer",
@@ -65,6 +66,12 @@ EDGE_PROBE_PATH = ROOT / "ops" / "dashboard" / "edge_probe.json"  # polyarchy_co
 
 # ── 収集（全て best-effort＝取れない項目は「—」で載せる） ─────────────────────
 
+def optional_units() -> tuple[str, ...]:
+    """opt-in のサービスのユニット（有効にした箱の分だけ＝無効の箱で「inactive」と出さない）。"""
+    return ((("polyarchy-companies",) if companies_enabled() else ()) + (DELIB_UNITS if deliberations_enabled() else ())
+            + (("polyarchy-intlstats",) if intlstats_enabled() else ()))
+
+
 def unit_states() -> list[tuple[str, str, str]]:
     """systemd ユニットの (名前, 状態, 自動再起動の回数)（systemctl が無い環境＝ローカル Mac では空）。
     自動再起動＝NRestarts（自分で落ちて systemd に上げ直された回数。配布・手作業の再起動は数えない）＝アラーム restarts が
@@ -72,7 +79,7 @@ def unit_states() -> list[tuple[str, str, str]]:
     if not shutil.which("systemctl"):
         return []
     out = []
-    units = UNITS + (("polyarchy-companies",) if companies_enabled() else ()) + (DELIB_UNITS if deliberations_enabled() else ())
+    units = UNITS + optional_units()
     for u in units:
         try:
             rc = subprocess.run(["systemctl", "is-active", u], capture_output=True, text=True, timeout=5)
@@ -124,7 +131,7 @@ def service_memory() -> list[tuple[str, str, str, str, str]]:
     if not shutil.which("systemctl"):
         return []
     out = []
-    for u in MEMORY_UNITS + (("polyarchy-companies",) if companies_enabled() else ()) + (DELIB_UNITS if deliberations_enabled() else ()):
+    for u in MEMORY_UNITS + optional_units():
         try:
             rc = subprocess.run(["systemctl", "show", u, "-p", "ActiveState,MemoryCurrent,ControlGroup,ActiveEnterTimestamp"],
                                 capture_output=True, text=True, timeout=5)
@@ -208,13 +215,23 @@ def code_version() -> str:
         return "—（VERSION 未刻印＝ローカル実行 or 旧 tar）"
 
 
+def _count_series(path: Path) -> int:
+    """登録簿の系列の数。空行・先頭の「# 生成物」行は系列ではない（registry の読み込みと同じ規則）。"""
+    with open(path, encoding="utf-8") as f:
+        return sum(1 for ln in f if ln.strip() and not ln.lstrip().startswith("#"))
+
+
 def data_scale() -> dict:
     d = {}
     try:
-        with open(SERIES_PATH, encoding="utf-8") as f:  # 空行・先頭の「# 生成物」行は系列ではない（registry の読み込みと同じ規則）
-            d["stats_series"] = sum(1 for ln in f if ln.strip() and not ln.lstrip().startswith("#"))
+        d["stats_series"] = _count_series(SERIES_PATH)
     except Exception:  # noqa: BLE001
         pass
+    if intlstats_enabled():
+        try:
+            d["intlstats_series"] = _count_series(INTL_SERIES_PATH)
+        except Exception:  # noqa: BLE001
+            pass
     try:
         cat = ROOT / "recommendations" / "data" / "catalog.csv"
         d["recommendations_docs"] = max(0, sum(1 for _ in open(cat, encoding="utf-8")) - 1)
@@ -407,6 +424,8 @@ def render(generated_at: str, env_name: str) -> str:
         parts.append(f"<tr><th>companies 収録</th><td>{scale.get('companies', '—')} 社</td></tr>")
     if deliberations_enabled():
         parts.append(f"<tr><th>deliberations 収録</th><td>{scale.get('deliberations_points', '—')} 単位</td></tr>")
+    if intlstats_enabled():
+        parts.append(f"<tr><th>intlstats 収録</th><td>{scale.get('intlstats_series', '—')} 系列</td></tr>")
     parts.append("</table>")
 
     # ③ 鮮度
@@ -440,12 +459,12 @@ def render(generated_at: str, env_name: str) -> str:
     # ④ 利用（直近 4 週）
     parts.append("<h2>④ 利用（直近 4 週・詳細は ops/report/usage_report.html）</h2>")
     if weeks:
-        parts.append("<table><tr><th>週</th><th>計</th><th>recommendations</th><th>stats</th><th>companies</th><th>deliberations</th>"
+        parts.append("<table><tr><th>週</th><th>計</th><th>recommendations</th><th>stats</th><th>companies</th><th>deliberations</th><th>intlstats</th>"
                      "<th>利用者</th><th>除: 件数</th><th>除: 利用者</th><th>found=false</th><th>0件率(c)</th></tr>")
         for r in reversed(weeks):
             ext = r.get("people_ext") or {}
             parts.append(f"<tr><td>{e(r['week'])}</td><td>{r['total']}</td><td>{r['recommendations']}</td>"
-                         f"<td>{r['stats']}</td><td>{r.get('companies', 0)}</td><td>{r.get('deliberations', 0)}</td>"
+                         f"<td>{r['stats']}</td><td>{r.get('companies', 0)}</td><td>{r.get('deliberations', 0)}</td><td>{r.get('intlstats', 0)}</td>"
                          f"<td>{r['users']}</td><td>{ext.get('calls', '—')}</td><td>{ext.get('users', '—')}</td>"
                          f"<td>{r['stats_found_false']}</td>"
                          f"<td>{e(pct(r['recommendations_zero'], r['recommendations'] - r.get('recommendations_list', 0)))}</td></tr>")

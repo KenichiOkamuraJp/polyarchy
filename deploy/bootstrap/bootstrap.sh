@@ -5,7 +5,7 @@
 # 手順（ロードマップ§2.2）：
 #   ①OS準備 → ②Miniconda → ③env polyarchy(py3.12)+依存はロック（--require-hashes）＋本体 -e . --no-deps → ④fugashi辞書検証
 #   → ⑤HFモデル事前DL(EBS固定) → ⑥S3からデータ取得 → ⑦cloudflared導入+config
-#   → ⑧MCP 秘密パス＋認証（SSM→env・公開なのに認証なしは FAIL）→ ⑨web 秘密（staging のみ）→ ⑩systemd 設置（mcp/(web)/(stats)/(companies)/(deliberations)/fuelsync/logprune を enable。cloudflared はカットオーバー時に手動 start）
+#   → ⑧MCP 秘密パス＋認証（SSM→env・公開なのに認証なしは FAIL）→ ⑨web 秘密（staging のみ）→ ⑩systemd 設置（mcp/(web)/(stats)/(companies)/(deliberations)/(intlstats)/fuelsync/logprune を enable。cloudflared はカットオーバー時に手動 start）
 # 秘密は .env で運ばず SSM Parameter Store から取る（仕様§3.3/§4.1）。ログは日本語。
 # ═══════════════════════════════════════════════════════════════════════════
 set -euo pipefail
@@ -40,6 +40,8 @@ ENABLE_COMPANIES_APP="${ENABLE_COMPANIES_APP:-false}"
 # deliberations（審議会議事録DB・別プロセス :8768＋専用 Qdrant :6340）も opt-in。deploy.env に ENABLE_DELIBERATIONS_APP=true で設置
 # （モデルは recommendations と同じ ruri＋リランカー＝事前DL 済み・ランタイム秘密なし・docs/審議会議事録DB_開発計画.md §8.3）。
 ENABLE_DELIBERATIONS_APP="${ENABLE_DELIBERATIONS_APP:-false}"
+# intlstats（海外統計DB・別プロセス :8769）も opt-in。deploy.env に ENABLE_INTLSTATS_APP=true で設置（モデル不要・ランタイム秘密なし）。
+ENABLE_INTLSTATS_APP="${ENABLE_INTLSTATS_APP:-false}"
 
 SVC_USER=polyarchy
 CONDA_DIR=/opt/miniconda
@@ -156,7 +158,7 @@ mkdir -p "$APP_DIR/data"
 #   箱の原本の追記分が消える（cache/ と同じ機構・2026-10-09）。箱で生まれるものの除外は test_common が全同期で検査する。
 # deliberations/ は審議会DB の束（S3 `data/deliberations/`）＝フラグに関係なく除外する（政策主張DB の data/ に紛れ込ませない）。
 # models/ は HF モデルの重み＝⑤ が $HF_HOME へ置く（同じく除外）。
-aws s3 sync "s3://$S3_BUCKET/$DATA_S3_PREFIX/" "$APP_DIR/data/" --region "$AWS_REGION" --exact-timestamps --exclude "stats/*" --exclude "companies/*" --exclude "deliberations/*" --exclude "models/*" --exclude "cache/*" --exclude "query_log/*"
+aws s3 sync "s3://$S3_BUCKET/$DATA_S3_PREFIX/" "$APP_DIR/data/" --region "$AWS_REGION" --exact-timestamps --exclude "stats/*" --exclude "companies/*" --exclude "deliberations/*" --exclude "intlstats/*" --exclude "models/*" --exclude "cache/*" --exclude "query_log/*"
 # .streamlit/config.toml は code tar に同梱済（fileWatcherType=none・§32.3）。
 chown -R "$SVC_USER:$SVC_USER" "$APP_DIR/data"
 # stats（統計参照DB）のデータ＝S3 `data/stats/` → `stats/data/`（共通契約 §4）。tar は */data を除外するので
@@ -174,6 +176,14 @@ if [[ "$ENABLE_COMPANIES_APP" == "true" ]]; then
   mkdir -p "$REPO_DIR/companies/data"
   aws s3 sync "s3://$S3_BUCKET/$DATA_S3_PREFIX/companies/" "$REPO_DIR/companies/data/" --region "$AWS_REGION" --exact-timestamps --exclude "query_log/*" --exclude "cache/*"
   chown -R "$SVC_USER:$SVC_USER" "$REPO_DIR/companies/data"
+fi
+# intlstats（海外統計DB）のデータ＝S3 `data/intlstats/` → `intlstats/data/`（登録簿 registry/・値 values/・評価問 eval/）。
+# tar は */data を除外するので registry・eval（git 追跡）も S3 経由で届ける。query_log は箱で生成（--delete なし）。
+if [[ "$ENABLE_INTLSTATS_APP" == "true" ]]; then
+  echo "[bootstrap] ⑥ intlstats データ同期 s3://$S3_BUCKET/$DATA_S3_PREFIX/intlstats/ → $REPO_DIR/intlstats/data/"
+  mkdir -p "$REPO_DIR/intlstats/data"
+  aws s3 sync "s3://$S3_BUCKET/$DATA_S3_PREFIX/intlstats/" "$REPO_DIR/intlstats/data/" --region "$AWS_REGION" --exact-timestamps --exclude "query_log/*" --exclude "cache/*"
+  chown -R "$SVC_USER:$SVC_USER" "$REPO_DIR/intlstats/data"
 fi
 # ★ S3→箱の sync は --exact-timestamps を付ける：既定の sync は大きさが同じファイルを取り直さない＝中身が変わっても
 #   大きさが同じなら古いまま残る（2026-10-07：審議会DB の束の bundle.json が 614 バイトのまま＝6,121→9,402 点の束が
@@ -202,6 +212,7 @@ restore_fuel "$APP_DIR/data/query_log" query_log
 restore_fuel "$REPO_DIR/stats/data/query_log" stats/query_log
 restore_fuel "$REPO_DIR/companies/data/query_log" companies/query_log
 restore_fuel "$REPO_DIR/deliberations/data/query_log" deliberations/query_log
+restore_fuel "$REPO_DIR/intlstats/data/query_log" intlstats/query_log
 
 # ── ⑥b Qdrant 導入（VECTOR_BACKEND=qdrant のときだけ・v7 本線）──
 # サーバは systemd 常駐（qdrant.service・⑩で設置）。docker は箱に入れない（依存を増やさない）。
@@ -267,6 +278,10 @@ if [[ -n "$TUNNEL_ID" && -n "$TUNNEL_CRED" ]]; then
       echo "  - hostname: $TUNNEL_HOST_DELIBERATIONS"
       echo "    service: http://localhost:8768"
     fi
+    if [[ "$ENABLE_INTLSTATS_APP" == "true" && -n "${TUNNEL_HOST_INTLSTATS:-}" ]]; then
+      echo "  - hostname: $TUNNEL_HOST_INTLSTATS"
+      echo "    service: http://localhost:8769"
+    fi
     echo "  - service: http_status:404"
   } > /etc/cloudflared/config.yml
   echo "[bootstrap] cloudflared config を生成（tunnel=${TUNNEL_ID}）"
@@ -306,7 +321,7 @@ auth_env_lines() { # $1=サービス名（ログ用） $2=秘密パス $3=Access
   fi
 }
 relay_port() { # $1=サービス名 → 中継の口のポート（公開の口＋100・unit の --port と対＝test_common が突き合わせる）
-  case "$1" in mcp) echo 8865;; stats) echo 8866;; companies) echo 8867;; deliberations) echo 8868;; esac
+  case "$1" in mcp) echo 8865;; stats) echo 8866;; companies) echo 8867;; deliberations) echo 8868;; intlstats) echo 8869;; esac
 }
 write_service_env() { # $1=サービス名 $2=env ファイル $3=秘密パス $4=Access AUD $5=IdP AUD $6=公開ホスト → 内容があれば 600 で書く・無ければ削除
   local svc="$1" f="$2" p="$3" auth challenge offload privacy relay limit
@@ -397,7 +412,7 @@ install -m 755 "$REPO_DIR/deploy/bootstrap/unit_failed.sh" /usr/local/bin/polyar
 install -m 644 "$UNIT_SRC/polyarchy-logprune.timer" /etc/systemd/system/polyarchy-logprune.timer
 install -m 644 "$UNIT_SRC/cloudflared.service" /etc/systemd/system/cloudflared.service
 # 政策主張DB と Qdrant の書ける先（unit の ReadWritePaths＝B46 (a)）を先に作る。ProtectSystem=strict の下では親が読むだけ＝
-# サービスが自分で作れない・無いと unit が起動しない（stats・companies・deliberations の分は各 ENABLE_* の節で作る）。
+# サービスが自分で作れない・無いと unit が起動しない（ほかのサービスの分は各 ENABLE_* の節で作る）。
 mkdir -p "$APP_DIR/data/query_log"; chown "$SVC_USER:$SVC_USER" "$APP_DIR/data/query_log"
 if [[ "$VECTOR_BACKEND" == "qdrant" ]]; then
   mkdir -p "$APP_DIR/data/qdrant" "$APP_DIR/data/qdrant_snapshots"
@@ -449,6 +464,16 @@ if [[ "$ENABLE_COMPANIES_APP" == "true" ]]; then
   install -m 644 "$UNIT_SRC/polyarchy-companies.service" /etc/systemd/system/polyarchy-companies.service
 else
   rm -f /etc/systemd/system/polyarchy-companies.service
+fi
+if [[ "$ENABLE_INTLSTATS_APP" == "true" ]]; then
+  # intlstats の秘密パス（SSM intlstats_http_path・無ければ既定 /mcp）＋認証（SSM auth_aud_intlstats）。
+  write_service_env intlstats /etc/polyarchy/intlstats.env "$(ssm_get intlstats_http_path)" "$(ssm_get access_aud_intlstats)" "$(ssm_get auth_aud_intlstats)" "${TUNNEL_HOST_INTLSTATS:-}"
+  mkdir -p "$REPO_DIR/intlstats/data/query_log"; chown -R "$SVC_USER:$SVC_USER" "$REPO_DIR/intlstats/data"
+  install -m 644 "$UNIT_SRC/polyarchy-intlstats.service" /etc/systemd/system/polyarchy-intlstats.service
+elif [[ -f /etc/systemd/system/polyarchy-intlstats.service ]]; then
+  # 無効にした箱では止めてから撤去する（プロセスを残さない）。設置したことの無い箱では何もしない。
+  systemctl disable --now polyarchy-intlstats.service 2>/dev/null || true
+  rm -f /etc/systemd/system/polyarchy-intlstats.service
 fi
 if [[ "$ENABLE_DELIBERATIONS_APP" == "true" ]]; then
   # deliberations の秘密パス（SSM deliberations_http_path・無ければ既定 /mcp）＋認証（SSM auth_aud_deliberations＝案 B のスイッチ）。
@@ -502,6 +527,10 @@ fi
 if [[ "$ENABLE_COMPANIES_APP" == "true" ]]; then
   systemctl enable polyarchy-companies.service
   systemctl restart polyarchy-companies.service || echo "[bootstrap] ⚠ companies 起動失敗" >&2
+fi
+if [[ "$ENABLE_INTLSTATS_APP" == "true" ]]; then
+  systemctl enable polyarchy-intlstats.service
+  systemctl restart polyarchy-intlstats.service || echo "[bootstrap] ⚠ intlstats 起動失敗" >&2
 fi
 if [[ "$ENABLE_DELIBERATIONS_APP" == "true" ]]; then
   # 専用 Qdrant → 応答待ち（最長 120 秒）→ 束が変わったか欠けたときだけ復元 → MCP。

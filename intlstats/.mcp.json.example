@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "polyarchy-intlstats": {
+      "command": "<PYTHON>",
+      "args": [
+        "-m",
+        "intlstats.serving.mcp_server"
+      ],
+      "cwd": "<REPO>",
+      "env": {
+        "PYTHONPATH": "<REPO>"
+      }
+    }
+  }
+}

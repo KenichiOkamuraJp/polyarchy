@@ -18,4 +18,5 @@ prune_one recommendations "$REPO_DIR/recommendations/data/query_log"
 prune_one stats "$REPO_DIR/stats/data/query_log"
 prune_one companies "$REPO_DIR/companies/data/query_log"
 prune_one deliberations "$REPO_DIR/deliberations/data/query_log"
+prune_one intlstats "$REPO_DIR/intlstats/data/query_log"
 exit $rc

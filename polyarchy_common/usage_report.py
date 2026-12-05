@@ -49,10 +49,11 @@ ROOT = Path(__file__).resolve().parents[1]
 LOG_DIRS = {"recommendations": ROOT / "recommendations" / "data" / "query_log",
             "stats": ROOT / "stats" / "data" / "query_log",
             "companies": ROOT / "companies" / "data" / "query_log",
-            "deliberations": ROOT / "deliberations" / "data" / "query_log"}
+            "deliberations": ROOT / "deliberations" / "data" / "query_log",
+            "intlstats": ROOT / "intlstats" / "data" / "query_log"}
 # 箱の保護コピー（polyarchy-fuelsync.service が sync する先）→ ローカルミラー（query_log/ 配下＝git 外）
 S3_PREFIXES = {"recommendations": "data/query_log", "stats": "data/stats/query_log", "companies": "data/companies/query_log",
-               "deliberations": "data/deliberations/query_log"}
+               "deliberations": "data/deliberations/query_log", "intlstats": "data/intlstats/query_log"}
 OUT_DIR = ROOT / "ops" / "usage"
 WEEKLY_PATH = OUT_DIR / "weekly.jsonl"
 HTML_PATH = OUT_DIR / "usage_report.html"
@@ -60,19 +61,22 @@ FRESHNESS_STATE = ROOT / "stats" / "data" / "cache" / "freshness.json"
 HEALTHZ_DEFAULT = ("http://localhost:8765/healthz", "http://localhost:8766/healthz")
 HEALTHZ_COMPANIES = "http://localhost:8767/healthz"
 HEALTHZ_DELIBERATIONS = "http://localhost:8768/healthz"
+HEALTHZ_INTLSTATS = "http://localhost:8769/healthz"
 LOW_HIT = 3   # recommendations の低ヒット閾値（coverage_warning と同じ count<3）
 # 捕捉レコードの tool の既知の値（サービスごと）。ここに無い tool は unknown_tools に数える＝ツールが増えたときの
 # 数え漏れを黙らせない（2026-10-09＝stats の lookup_panel と companies の found=false が集計から漏れていた）。
 # recommendations は tool を持たない（source の mcp／mcp_sweep／mcp_list_orgs で区別＝recommendations/docs/共通契約.md）。
-# 引数の無い一覧のツールは問いではない＝回数を別に数え（recommendations_list・stats_catalog・companies_list・deliberations_list）、
+# 引数の無い一覧のツールは問いではない＝回数を別に数え（recommendations_list・stats_catalog・companies_list・deliberations_list・
+# intlstats_list）、
 # 0 件率・低ヒット率の母数に入れない。
 KNOWN_TOOLS = {
     "stats": {"find_statistics", "lookup_statistic", "lookup_panel", "list_datasets", "list_sources"},
     "companies": {"find_company", "list_items", "lookup_company_facts", "lookup_segments", "lookup_regions",
                   "list_metrics", "screen_companies", "screen_trend"},
     "deliberations": {"search_deliberations", "list_meeting"},
+    "intlstats": {"find_statistics", "lookup_statistic", "lookup_panel", "list_datasets", "list_sources"},
 }
-SERVICES = tuple(LOG_DIRS)   # 表示の並び（recommendations・stats・companies・deliberations）
+SERVICES = tuple(LOG_DIRS)   # 表示の並び（LOG_DIRS に書いた順）
 # 新規＝直前 3 週（21 日）に現れていない利用者。生ログは 30 日で消える＝月曜に前の週を数えるとき、遡れるのは 3 週まで。
 NEW_LOOKBACK_DAYS = 21
 
@@ -83,7 +87,8 @@ def is_list_call(svc: str, rec: dict) -> bool:
         return rec.get("source") == "mcp_list_orgs"
     return str(rec.get("tool", "")) in {"stats": ("list_datasets", "list_sources", "list_orgs"),
                                        "companies": ("list_items", "list_metrics"),
-                                       "deliberations": ("list_meeting",)}.get(svc, ())
+                                       "deliberations": ("list_meeting",),
+                                       "intlstats": ("list_datasets", "list_sources")}.get(svc, ())
 
 
 # ── 収集 ────────────────────────────────────────────────────────────────────
@@ -184,6 +189,8 @@ def aggregate(records: Iterable[tuple[str, dict]], operator_hashes: Iterable[str
             "companies": 0, "companies_screen": 0, "companies_trend": 0, "companies_unavailable": Counter(),
             "companies_found_false": 0, "companies_nf_reasons": Counter(),
             "deliberations": 0, "deliberations_zero": 0, "deliberations_list": 0,
+            "intlstats": 0, "intlstats_find": 0, "intlstats_find_zero": 0, "intlstats_lookup": 0,
+            "intlstats_found_false": 0, "intlstats_nf_reasons": Counter(), "intlstats_list": 0,
             "unknown_tools": Counter(),
         })
         w["total"] += 1
@@ -226,6 +233,19 @@ def aggregate(records: Iterable[tuple[str, dict]], operator_hashes: Iterable[str
             # 利用者が書いた語は入らない）。「level:キー」の件数＝取込の改善候補の一次情報
             for u in rec.get("unavailable_vocab") or []:
                 w["companies_unavailable"][f"{u.get('level')}:{u.get('term')}"] += 1
+        elif svc == "intlstats":  # 海外統計DB（捕捉の形は統計参照DB と同じ＝tool・found・reason。数える欄は別＝国内の率の母数を変えない）
+            tool = str(rec.get("tool", ""))
+            if tool == "find_statistics":
+                w["intlstats_find"] += 1
+                if rec.get("result_count") == 0 and not rec.get("family_count"):
+                    w["intlstats_find_zero"] += 1
+            elif tool in ("lookup_statistic", "lookup_panel"):
+                w["intlstats_lookup"] += 1
+                if rec.get("found") is False:   # 理由の内訳＝収録の改善候補の一次情報（パネルは「panel:」を付ける）
+                    w["intlstats_found_false"] += 1
+                    w["intlstats_nf_reasons"][("panel:" if tool == "lookup_panel" else "") + str(rec.get("reason") or "unknown")] += 1
+            elif tool in ("list_datasets", "list_sources"):
+                w["intlstats_list"] += 1
         else:  # stats
             tool = str(rec.get("tool", ""))
             if tool == "find_statistics":
@@ -268,6 +288,7 @@ def aggregate(records: Iterable[tuple[str, dict]], operator_hashes: Iterable[str
         w["stats_nf_reasons"] = dict(sorted(w["stats_nf_reasons"].items()))
         w["companies_unavailable"] = dict(w["companies_unavailable"].most_common())
         w["companies_nf_reasons"] = dict(w["companies_nf_reasons"].most_common())
+        w["intlstats_nf_reasons"] = dict(sorted(w["intlstats_nf_reasons"].items()))
         w["unknown_tools"] = dict(sorted(w["unknown_tools"].items()))
         rows.append(w)
     return rows
@@ -315,10 +336,16 @@ def deliberations_enabled() -> bool:
     return os.environ.get("ENABLE_DELIBERATIONS_APP", "false") == "true"
 
 
+def intlstats_enabled() -> bool:
+    """intlstats（海外統計DB）も opt-in（deploy.env の ENABLE_INTLSTATS_APP＝health_metric.sh と同じ判定）。"""
+    return os.environ.get("ENABLE_INTLSTATS_APP", "false") == "true"
+
+
 def healthz_targets() -> tuple[str, ...]:
-    """既定の healthz 一覧。companies／deliberations を有効にした箱だけ :8767／:8768 を足す（無効の箱で「応答なし」と出さない）。"""
+    """既定の healthz 一覧。opt-in のサービスは有効にした箱だけ足す（無効の箱で「応答なし」と出さない）。"""
     return (HEALTHZ_DEFAULT + ((HEALTHZ_COMPANIES,) if companies_enabled() else ())
-            + ((HEALTHZ_DELIBERATIONS,) if deliberations_enabled() else ()))
+            + ((HEALTHZ_DELIBERATIONS,) if deliberations_enabled() else ())
+            + ((HEALTHZ_INTLSTATS,) if intlstats_enabled() else ()))
 
 
 def probe_healthz(urls: Iterable[str]) -> list[dict]:
@@ -348,7 +375,8 @@ def _num(x) -> str:
 
 def people_cells(v: Optional[dict], *, detail: bool) -> str:
     """利用者の集計 1 つ分のセル（人数と件数だけ）。`detail`＝偏りと一覧だけの列も出す。集計の無い行は「—」。"""
-    by = lambda k: "・".join(str(v["services"][s_][k]) for s_ in SERVICES) if v else "—"   # noqa: E731
+    # サービスを足す前の週の行には、そのサービスの欄が無い＝0 と読む
+    by = lambda k: "・".join(str(v["services"].get(s_, {}).get(k, 0)) for s_ in SERVICES) if v else "—"   # noqa: E731
     if not v:
         return "<td>—</td>" * (7 if detail else 5)
     cl = v.get("clients") or {}
@@ -398,7 +426,7 @@ def render_html(rows: list[dict], fresh: dict, health: list[dict], generated_at:
  .wrap {{ overflow-x: auto; }}
 </style></head><body>
 <h1>Polyarchy 週次利用レポート</h1>
-<p class="note">生成 {e(generated_at)}／入力＝recommendations・stats・companies・deliberations の捕捉ログ（ローカル＋箱の保護コピー）。
+<p class="note">生成 {e(generated_at)}／入力＝{e("・".join(SERVICES))} の捕捉ログ（ローカル＋箱の保護コピー）。
 <b>検索語・ヒット文書名・個人を特定する情報は含まない</b>（数字のみ＝恒久蓄積可・プライバシーポリシー整合）。</p>"""
     parts = [head]
     # 見出しは直近の完了した週（箱の生成は月曜の朝＝始まったばかりの週を見出しにしない）。完了した週が無ければ今週（途中）。
@@ -422,9 +450,10 @@ companies {latest.get('companies', 0)} 件（横断検索 {latest.get('companies
 {e("・".join(f"{k} {v}" for k, v in (latest.get('companies_unavailable') or {}).items()) or "—")}（未収録・開示なし＝取込の改善候補／unknown_aggregate:aggregate＝語彙に無い集約を求められた回数）／
 companies found=false {latest.get('companies_found_false', 0)} 件（{e("・".join(f"{k} {v}" for k, v in (latest.get('companies_nf_reasons') or {}).items()) or "—")}）／
 deliberations {latest.get('deliberations', 0)} 件（回の一覧 {latest.get('deliberations_list', 0)}・検索 0 件 {latest.get('deliberations_zero', 0)}）／
+intlstats {latest.get('intlstats', 0)} 件（find {latest.get('intlstats_find', 0)}・うち 0 件 {latest.get('intlstats_find_zero', 0)}／参照 {latest.get('intlstats_lookup', 0)}・うち found=false {latest.get('intlstats_found_false', 0)}＝{e("・".join(f"{k} {v}" for k, v in (latest.get('intlstats_nf_reasons') or {}).items()) or "—")}／一覧 {latest.get('intlstats_list', 0)}）／
 集計の対象外の tool {e("・".join(f"{k} {v}" for k, v in (latest.get('unknown_tools') or {}).items()) or "—")}（ツールを足したら polyarchy_common/usage_report.py の KNOWN_TOOLS へ）</p>""")
     parts.append("""<h2>週次推移</h2><div class="wrap"><table>
-<tr><th>週</th><th>週初</th><th>計</th><th>recommendations</th><th>stats</th><th>companies</th><th>deliberations</th><th>source 内訳</th><th>利用者</th>
+<tr><th>週</th><th>週初</th><th>計</th><th>recommendations</th><th>stats</th><th>companies</th><th>deliberations</th><th>intlstats</th><th>source 内訳</th><th>利用者</th>
 <th>c: 0件</th><th>c: 低ヒット</th><th>c: orgs指定</th><th>c: 期間指定</th>
 <th>s: find</th><th>s: find 0件</th><th>s: find 絞込</th><th>s: lookup</th><th>s: found=false</th><th>s: false 内訳</th><th>s: 目録</th></tr>""")
     for r in reversed(rows):
@@ -432,7 +461,7 @@ deliberations {latest.get('deliberations', 0)} 件（回の一覧 {latest.get('d
         nf = "・".join(f"{e(k)} {v}" for k, v in r["stats_nf_reasons"].items()) or "—"
         parts.append(
             f"<tr><td>{e(r['week'])}</td><td>{e(r['week_start'])}</td><td>{r['total']}</td>"
-            f"<td>{r['recommendations']}</td><td>{r['stats']}</td><td>{r.get('companies', 0)}</td><td>{r.get('deliberations', 0)}</td>"
+            f"<td>{r['recommendations']}</td><td>{r['stats']}</td><td>{r.get('companies', 0)}</td><td>{r.get('deliberations', 0)}</td><td>{r.get('intlstats', 0)}</td>"
             f"<td>{src}</td><td>{r['users']}</td>"
             f"<td>{r['recommendations_zero']}</td><td>{r['recommendations_low']}</td><td>{r['recommendations_orgs_filter']}</td>"
             f"<td>{r['recommendations_period_filter']}</td><td>{r['stats_find']}</td><td>{r['stats_find_zero']}</td>"

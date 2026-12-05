@@ -53,6 +53,9 @@ work_history/
 stats/data/raw/
 stats/data/cache/
 stats/data/values/
+# 海外統計DB の値＝S3 が原本（登録簿 data/registry/ は追跡する生成物）
+intlstats/data/values/
+intlstats/data/raw/
 # 審議会議事録DB の原文（PDF・HTML）・抽出の中間物・索引（Qdrant・BM25 の語彙）＝S3 が原本
 deliberations/data/
 # 確認シートの Excel＝記入用の作業ファイル（正本は同じフォルダの JSON・make_xlsx.py で作り直せる）
@@ -108,6 +111,7 @@ ops/triage/
 # ── ローカル固有（絶対パスを含む）＝*.example を自分の環境に合わせて複製する ─────────────────
 .mcp.json
 stats/.mcp.json
+intlstats/.mcp.json
 .claude/
 
 # 週次利用レポートの集計（実利用の数字）＝公開リポジトリには含めない

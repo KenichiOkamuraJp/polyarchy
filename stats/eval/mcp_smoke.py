@@ -11,10 +11,11 @@ stats MCP スモークテスト（実プロトコル越し・クレジット0）
 実行（リポジトリ root）：  python -m stats.eval.mcp_smoke
 """
 import asyncio
-import json
 
 from mcp import ClientSession
 from mcp.client.stdio import stdio_client
+
+from polyarchy_values import evalkit
 
 from stats.eval._client import payload as _payload, server_params
 
@@ -27,19 +28,8 @@ async def main() -> int:
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
-            tools = await session.list_tools()
-            names = sorted(t.name for t in tools.tools)
-            print(f"[1] 公開ツール: {names}")
-            ok &= names == ["find_statistics", "list_datasets", "list_sources", "lookup_panel", "lookup_statistic"]
-            for t in tools.tools:
-                props = (t.input_schema or {}).get("properties", {})
-                if any("layer" in p.lower() for p in props):
-                    print(f"    ✗ {t.name} に layer 引数がある"); ok = False
-                # 入口の契約（ルート README §2）＝全ツールに title と readOnlyHint（companies の smoke と同じ検査・2026-10-09）
-                if not (t.annotations and t.annotations.read_only_hint and t.annotations.title
-                        and t.annotations.destructive_hint is False and t.annotations.open_world_hint is False) or not t.title:
-                    print(f"    ✗ {t.name} に title／注釈の title（annotations.title）／注釈の 3 つの明示（readOnlyHint=True・destructiveHint=False・openWorldHint=False）が無い"); ok = False
-            print("    layer 引数: なし（機密は要求不可）・全ツールに title と readOnlyHint")
+            # [1] ツールの顔ぶれ・layer 引数が無い・全ツールに title と readOnlyHint（どのコーパスでも同じ＝共有ライブラリ）
+            ok &= evalkit.check_tools((await session.list_tools()).tools)
 
             r = _payload(await session.call_tool("lookup_statistic",
                                                  {"series_id": "nonexistent.series", "period": "2024"}))
@@ -216,7 +206,7 @@ async def main() -> int:
             ok &= (r.get("count") == 0 and "物価・金融" in (r.get("hint") or "") and (r2.get("count") or 0) > 0
                    and r3.get("count") == 0 and "intl" in (r3.get("hint") or ""))
 
-    rows = [json.loads(l) for l in tmp_log.read_text(encoding="utf-8").splitlines() if l.strip()] if tmp_log.exists() else []
+    rows = evalkit.read_capture(tmp_log)
     print(f"[5] 捕捉ログ: {len(rows)} 行（found=false の記録: {sum(1 for x in rows if x.get('found') is False)}）")
     ok &= len(rows) >= 2 and any(x.get("found") is False for x in rows)
     # 第 11 弾 第 5 便（2026-09-15）：畳まれた検索は result_count=0 でも family_count／collapsed を持つ（週次レポート・triage が 0 件と誤認しない）

@@ -8,6 +8,10 @@ import json
 import tempfile
 from pathlib import Path
 
+# MCP サービス（＝リポジトリ直下のサービスのフォルダ）。サービスを足したらここに足す＝下の検査（ツールの定義の記録・購読の口・
+# 捕捉ログ・git の追跡・入口の引数ほか）が新しいサービスにも掛かる。
+SERVICES = ("recommendations", "stats", "companies", "deliberations", "intlstats")
+
 
 def test_metadata_core_validate():
     from polyarchy_common.metadata_core import ALLOWED_LAYERS, COMMON_CORE, validate_payload
@@ -231,7 +235,7 @@ def test_install_auth_single_hook():
                 os.environ[k] = v
 
     root = Path(__file__).resolve().parents[2]
-    readers = sorted(str(f.relative_to(root)) for d in ("polyarchy_common", "recommendations", "stats", "companies", "deliberations")
+    readers = sorted(str(f.relative_to(root)) for d in ("polyarchy_common", *SERVICES)
                      for f in (root / d).rglob("*.py")
                      if "tests" not in f.parts and re.search(r"MCP_(AUTH|ACCESS)_[A-Z_]+[\"']", f.read_text(encoding="utf-8")))
     assert readers == ["polyarchy_common/access.py"], readers
@@ -371,12 +375,22 @@ def test_usage_report_aggregate():
         ("stats", {"ts": "2026-08-19T14:01:00", "tool": "list_sources", "result_count": 13, "source": "mcp"}),
         ("companies", {"ts": "2026-08-19T14:02:00", "tool": "list_items", "args": {}, "found": None, "reason": None}),
         ("companies", {"ts": "2026-08-19T14:03:00", "tool": "list_metrics", "args": {}, "found": None, "reason": None}),
+        # 海外統計DB＝捕捉の形は統計参照DB と同じ・数える欄は別（統計参照DB の数字と率の母数を動かさない）
+        ("intlstats", {"ts": "2026-08-19T15:00:00", "tool": "find_statistics", "query": secret, "result_count": 0, "source": "mcp"}),
+        ("intlstats", {"ts": "2026-08-19T15:01:00", "tool": "lookup_statistic", "series_id": "x.y", "period": "2024", "region": "",
+                       "found": False, "reason": "region_not_available", "source": "mcp"}),
+        ("intlstats", {"ts": "2026-08-19T15:02:00", "tool": "lookup_panel", "period": "2024", "region": "USA", "source": "mcp",
+                       "found": False, "reason": "no_series", "n_errors": 1}),
+        ("intlstats", {"ts": "2026-08-19T15:03:00", "tool": "list_datasets", "result_count": 0, "source": "mcp"}),
     ]
     rows = aggregate(recs)
     assert len(rows) == 1 and rows[0]["week"] == "2026-W34"
     w = rows[0]
-    assert w["total"] == 15 and w["recommendations"] == 3 and w["stats"] == 6 and w["companies"] == 5 and w["users"] == 1
-    assert w["by_source"] == {"app_chat": 1, "mcp": 7, "mcp_list_orgs": 1, "unknown": 6}
+    assert w["total"] == 19 and w["recommendations"] == 3 and w["stats"] == 6 and w["companies"] == 5 and w["users"] == 1
+    assert w["by_source"] == {"app_chat": 1, "mcp": 11, "mcp_list_orgs": 1, "unknown": 6}
+    assert w["intlstats"] == 4 and w["intlstats_find"] == 1 and w["intlstats_find_zero"] == 1 and w["intlstats_list"] == 1
+    assert w["intlstats_lookup"] == 2 and w["intlstats_found_false"] == 2
+    assert w["intlstats_nf_reasons"] == {"panel:no_series": 1, "region_not_available": 1}
     assert w["recommendations_list"] == 1 and w["companies_list"] == 2
     assert w["stats_panel"] == 1 and w["stats_panel_found_false"] == 1
     assert w["companies_found_false"] == 1 and w["companies_nf_reasons"] == {"lookup_company_facts:item_not_disclosed": 1}
@@ -399,7 +413,7 @@ def test_usage_report_aggregate():
     old = [{"week": "2026-W30", "total": 100}, {"week": "2026-W34", "total": 3}]
     merged = merge_weekly(old, rows)
     assert [r["week"] for r in merged] == ["2026-W30", "2026-W34"]
-    assert merged[1]["total"] == 15                                    # 増えた再計算は置換
+    assert merged[1]["total"] == 19                                    # 増えた再計算は置換
     shrunk = merge_weekly(merged, [{"week": "2026-W30", "total": 2}])
     assert shrunk[0]["total"] == 100                                   # 痩せた再計算は既存優先
 
@@ -439,14 +453,16 @@ def test_usage_report_people():
         "services": {"recommendations": {"calls": 3, "users": 2, "list_only_users": 0},
                      "stats": {"calls": 6, "users": 2, "list_only_users": 0},
                      "companies": {"calls": 1, "users": 1, "list_only_users": 1},
-                     "deliberations": {"calls": 1, "users": 1, "list_only_users": 1}}}, w["people"]
+                     "deliberations": {"calls": 1, "users": 1, "list_only_users": 1},
+                     "intlstats": {"calls": 0, "users": 0, "list_only_users": 0}}}, w["people"]
     assert w["people_ext"] == {
         "calls": 5, "users": 3, "users_new": 2, "user_calls_max": 2, "user_calls_median": 2.0,
         "clients": {"claude": {"calls": 2, "users": 1}, "chatgpt": {"calls": 1, "users": 1}},
         "services": {"recommendations": {"calls": 1, "users": 1, "list_only_users": 0},
                      "stats": {"calls": 2, "users": 1, "list_only_users": 0},
                      "companies": {"calls": 1, "users": 1, "list_only_users": 1},
-                     "deliberations": {"calls": 1, "users": 1, "list_only_users": 1}}}, w["people_ext"]
+                     "deliberations": {"calls": 1, "users": 1, "list_only_users": 1},
+                     "intlstats": {"calls": 0, "users": 0, "list_only_users": 0}}}, w["people_ext"]
     assert rows["2026-W31"]["people"]["users_new"] is None            # 遡る分のログが無い週は数えない
     assert aggregate(recs)[-1]["people_ext"] is None                  # 運営者の指定なし＝除いた数字は作らない
 
@@ -463,10 +479,16 @@ def test_usage_report_people():
         assert h not in dump and h not in page and h not in dash, "利用者ハッシュが出力に出ている"
     assert "直近の完了した週（2026-W34" in page                       # 月曜の朝の生成で、始まったばかりの週を見出しにしない
     assert "今週（途中・2026-W34" in render_html([w], {}, [], "2026-08-21T00:00:00")                    # 完了した週が無ければ今週
-    assert "<td>2026-W34</td><td>4</td><td>3</td><td>2・2・1・1</td><td>2</td><td>55%</td><td>0・0・1・1</td><td>1・1・0・0</td><td>5</td><td>3</td><td>2</td><td>1・1・1・1</td><td>1・1・0・0</td>" in page, page
+    assert "<td>2026-W34</td><td>4</td><td>3</td><td>2・2・1・1・0</td><td>2</td><td>55%</td><td>0・0・1・1・0</td><td>1・1・0・0</td><td>5</td><td>3</td><td>2</td><td>1・1・1・1・0</td><td>1・1・0・0</td>" in page, page
     assert "<td>2026-W31</td><td>1</td><td>—</td>" in page and "<th>経路別の利用者</th>" in page
-    assert "<th>companies</th><th>deliberations</th>" in page and "<th>companies</th><th>deliberations</th>" in dash
-    assert "<td>2026-W34</td><td>12</td><td>3</td><td>7</td><td>1</td><td>1</td><td>4</td><td>5</td><td>3</td>" in dash, dash
+    cols = "<th>companies</th><th>deliberations</th><th>intlstats</th>"
+    assert cols in page and cols in dash
+    assert "<td>2026-W34</td><td>12</td><td>3</td><td>7</td><td>1</td><td>1</td><td>0</td><td>4</td><td>5</td><td>3</td>" in dash, dash
+    # サービスを足す前に蓄積した週の行（そのサービスの欄が無い）も表に出る＝0 と読む
+    before = _json.loads(_json.dumps(w))
+    for k in ("people", "people_ext"):
+        del before[k]["services"]["intlstats"]
+    assert "<td>2・2・1・1・0</td>" in render_html([before], {}, [], "2026-08-24T00:20:00")
     old_style = [{"week": "2026-W20", "week_start": "2026-05-11", "total": 9, "recommendations": 4, "stats": 5, "users": 1, "by_source": {},
                   "recommendations_zero": 0, "recommendations_low": 0, "recommendations_orgs_filter": 0, "recommendations_period_filter": 0,
                   "stats_find": 0, "stats_find_zero": 0, "stats_find_filtered": 0, "stats_lookup": 0, "stats_found_false": 0,
@@ -605,6 +627,34 @@ def test_ops_dashboard_memory_and_fuelsync():
         od.MEMINFO_PATH, od.CGROUP_ROOT, od.FUELSYNC_DIR, od.subprocess.run, od.shutil.which, od.companies_enabled = saved
 
 
+def test_ops_dashboard_optional_services_only_when_enabled():
+    """opt-in のサービス（海外統計DB）は、有効にした箱だけダッシュボードに出る＝無効の箱で「inactive」「応答なし」と出さない。
+    ユニット・メモリの行・healthz の宛先・収録の規模の 4 か所が同じ判定（env の ENABLE_INTLSTATS_APP）で揃う。"""
+    import os
+    import tempfile
+    from pathlib import Path
+    from polyarchy_common import ops_dashboard as od, usage_report as ur
+
+    saved_env, saved_path = os.environ.get("ENABLE_INTLSTATS_APP"), od.INTL_SERIES_PATH
+    try:
+        os.environ.pop("ENABLE_INTLSTATS_APP", None)
+        assert "polyarchy-intlstats" not in od.optional_units() and ur.HEALTHZ_INTLSTATS not in ur.healthz_targets()
+        assert "intlstats_series" not in od.data_scale() and "intlstats 収録" not in od.render("2026-12-05T12:00:00+09:00", "test")
+        os.environ["ENABLE_INTLSTATS_APP"] = "true"
+        assert "polyarchy-intlstats" in od.optional_units() and ur.HEALTHZ_INTLSTATS in ur.healthz_targets()
+        d = Path(tempfile.mkdtemp())
+        od.INTL_SERIES_PATH = d / "series.jsonl"
+        od.INTL_SERIES_PATH.write_text('# 生成物\n# shared-sha256: x\n{"series_id": "a"}\n\n{"series_id": "b"}\n', encoding="utf-8")
+        assert od.data_scale()["intlstats_series"] == 2          # 先頭の「#」の行と空行は系列ではない
+        assert "<tr><th>intlstats 収録</th><td>2 系列</td></tr>" in od.render("2026-12-05T12:00:00+09:00", "test")
+    finally:
+        od.INTL_SERIES_PATH = saved_path
+        if saved_env is None:
+            os.environ.pop("ENABLE_INTLSTATS_APP", None)
+        else:
+            os.environ["ENABLE_INTLSTATS_APP"] = saved_env
+
+
 def test_ops_dashboard_failed_units_and_restarts():
     """ダッシュボード①＝失敗したユニットと自動再起動の回数（2026-10-12）。アラーム unit-failed・restarts は箱で 1 本ずつ＝
     どのユニットかは、箱のシェルに入らずここで見る。"""
@@ -682,7 +732,7 @@ def test_box_born_not_shipped():
     assert not [c for c in _sync_cmds("deploy/scripts/upload_to_s3.sh") if 's3 sync "$REPO_DIR' in c], "data_sync を通らない上り"
     up = [c for c in _sync_cmds("deploy/scripts/upload_to_s3.sh", 'data_sync "') if re.search(r'/data/" "', c)]
     down = [c for c in _sync_cmds("deploy/bootstrap/bootstrap.sh") if re.search(r'" "\$(APP_DIR|REPO_DIR/\w+)/data/"', c)]
-    assert len(up) == 3 and len(down) == 3, (up, down)   # recommendations・stats・companies
+    assert len(up) == 4 and len(down) == 4, (up, down)   # recommendations・stats・companies・intlstats
     bad = [(b, c) for c in up + down for b in BOX_BORN if f'--exclude "{b}"' not in c]
     assert not bad, bad
 
@@ -761,7 +811,7 @@ def test_box_service_list_aligned():
     root = Path(__file__).resolve().parents[2]
     read = lambda p: (root / p).read_text(encoding="utf-8")   # noqa: E731
     svcs = {m.lower() for m in re.findall(r"^ENABLE_(\w+)_APP=", read("deploy/terraform/user_data.sh.tftpl"), re.M)} - {"web"}
-    assert svcs == {"stats", "companies", "deliberations"}, svcs   # サービスを足したら、この関数の各所にも揃える
+    assert svcs == {"stats", "companies", "deliberations", "intlstats"}, svcs   # サービスを足したら、この関数の各所にも揃える
     apply, health = read("deploy/bootstrap/apply_data_update.sh"), read("deploy/bootstrap/health_metric.sh")
     files = {"fuelsync": read("deploy/bootstrap/fuelsync.sh"), "logprune": read("deploy/bootstrap/logprune.sh"),
              "cwagent": read("deploy/bootstrap/cloudwatch-agent.json"), "alarm": read("deploy/terraform/observability.tf"),
@@ -1641,12 +1691,13 @@ def test_tools_run_concurrently_up_to_the_limit():
     assert inspect.signature(mcp_http.serve_streamable_http).parameters["parallel_safe"].default is False   # 既定は宣言なし
 
     # ⑤ 配線：宣言は文書検索の 2 サービスだけ（同時に流しても結果が同じことをゲート＝各 eval/concurrency で確かめたもの）
-    serving = {"recommendations": True, "deliberations": True, "stats": False, "companies": False}
+    serving = {"recommendations": True, "deliberations": True, "stats": False, "companies": False, "intlstats": False}
     for svc, safe in serving.items():
         s = (root / svc / "serving/mcp_server.py").read_text(encoding="utf-8")
         assert ("parallel_safe=True" in s) == safe, svc
         assert (root / svc / "eval/concurrency.py").exists() == safe, f"{svc} の同時実行のゲート"
-    units = {"polyarchy-mcp": True, "polyarchy-deliberations": True, "polyarchy-stats": False, "polyarchy-companies": False}
+    units = {"polyarchy-mcp": True, "polyarchy-deliberations": True, "polyarchy-stats": False, "polyarchy-companies": False,
+             "polyarchy-intlstats": False}
     for u, on in units.items():
         t = (root / f"deploy/systemd/{u}.service").read_text(encoding="utf-8")
         m = re.search(r"^Environment=MCP_TOOL_CONCURRENCY=(\d+)$", t, re.M)
@@ -1842,7 +1893,7 @@ def test_top_user_script_sends_metric():
     assert rc == 0 and len(sent) == 1, (rc, sent)
     assert "MetricName=top_user_calls_1h,Dimensions=[{Name=service,Value=box}],Value=37,Unit=Count" in sent[0], sent
     args = (d / "py.args").read_text()
-    for svc in ("recommendations", "stats", "companies", "deliberations"):    # 捕捉ログを持つ 4 サービスを合わせて数える
+    for svc in SERVICES:    # 捕捉ログを持つサービスを全部合わせて数える
         assert f"{svc}/data/query_log/queries.jsonl" in args, args
     assert run("top_user 0\n")[1] and "Value=0," in run("top_user 0\n")[1][0]
     rc, sent = run("", rc=1)
@@ -2178,7 +2229,7 @@ def test_relay_wiring():
 
     # ③ ポートは各サービスの公開の口（unit の --port）＋100
     for svc, unit in (("mcp", "polyarchy-mcp"), ("stats", "polyarchy-stats"), ("companies", "polyarchy-companies"),
-                      ("deliberations", "polyarchy-deliberations")):
+                      ("deliberations", "polyarchy-deliberations"), ("intlstats", "polyarchy-intlstats")):
         pub = int(re.search(r"--port (\d+)", (root / f"deploy/systemd/{unit}.service").read_text()).group(1))
         got = run(svc, {"relay_allow_cidrs": "10.0.1.0/24"})
         assert got == f"MCP_RELAY_PORT={pub + 100}\nMCP_RELAY_ALLOW_CIDRS=10.0.1.0/24\n", (svc, got)
@@ -2732,7 +2783,7 @@ def test_ops_dirs_owned_by_service_user():
 
 
 HARDENED_UNITS = ("polyarchy-mcp", "polyarchy-stats", "polyarchy-companies", "polyarchy-deliberations",
-                  "qdrant", "qdrant-deliberations")
+                  "polyarchy-intlstats", "qdrant", "qdrant-deliberations")
 
 
 def test_units_are_confined():
@@ -2889,7 +2940,8 @@ def test_box_entrypoints_import_from_box_lock():
         entries |= set(re.findall(r"-m ((?:%s)(?:\.\w+)+)" % "|".join(sorted(tops)), text))
         scripts |= set(re.findall(r"\$REPO_DIR/(deploy/[\w/]+\.py)", text))
     for must in ("recommendations.ingest.check_new", "stats.ops.freshness", "recommendations.serving.mcp_server",
-                 "stats.serving.mcp_server", "companies.serving.mcp_server", "deliberations.serving.mcp_server"):
+                 "stats.serving.mcp_server", "companies.serving.mcp_server", "deliberations.serving.mcp_server",
+                 "intlstats.serving.mcp_server"):
         assert must in entries, f"入口の読み取りが壊れている（{must} が無い）"
 
     def modfile(mod):
@@ -3360,7 +3412,7 @@ def test_entrypoints_refuse_help_before_work():
     import sys
     from pathlib import Path
     root = Path(__file__).resolve().parents[2]
-    files = sorted(f for svc in ("recommendations", "stats", "companies", "deliberations") for sub in ("ingest", "ops")
+    files = sorted(f for svc in SERVICES for sub in ("ingest", "ops")
                    for f in (root / svc / sub).glob("*.py") if '__name__ == "__main__"' in f.read_text(encoding="utf-8"))
     files += [root / "recommendations/core/qdrant_bm25.py", root / "deploy/scripts/prune_query_log.py"]
     assert len(files) >= 40, len(files)
@@ -3407,7 +3459,7 @@ def test_box_born_not_tracked():
     tracked = subprocess.run(["git", "ls-files", "--", "*/data/cache/*", "*/data/query_log/*"],
                              cwd=root, capture_output=True, text=True, check=True).stdout.split()
     assert not tracked, tracked
-    probe = [f"{s}/data/{b}/x.json" for s in ("recommendations", "stats", "companies", "deliberations")
+    probe = [f"{s}/data/{b}/x.json" for s in SERVICES
              for b in ("cache", "query_log")]
     ign = subprocess.run(["git", "check-ignore", "--no-index", *probe], cwd=root, capture_output=True, text=True).stdout.split()
     assert sorted(ign) == sorted(probe), sorted(set(probe) - set(ign))
@@ -3737,7 +3789,6 @@ def test_s3_buckets_deny_insecure_transport():
 
 LEGACY_VERSION, MODERN_VERSION = "2025-11-25", "2026-07-28"   # 接続の挨拶（initialize）で話す最新の版／要求ごとに名乗る新しい版
 TOOL_DEFS_DIR = Path(__file__).resolve().parent / "tool_definitions"
-SERVICES = ("recommendations", "stats", "companies", "deliberations")
 
 
 def _serve_in_thread(app):
@@ -3827,6 +3878,11 @@ def _service_mcp(svc: str):
     if svc == "deliberations":
         from deliberations.serving import mcp_server
         return mcp_server.mcp
+    if svc == "intlstats":
+        from intlstats.core.registry import Registry
+        from intlstats.core.values import ValueStore
+        from intlstats.serving.mcp_server import build_server
+        return build_server(Registry(), ValueStore())[0]
     raise ValueError(svc)
 
 

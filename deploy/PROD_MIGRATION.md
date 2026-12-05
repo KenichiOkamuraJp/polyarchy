@@ -40,6 +40,7 @@
 | 統計DB（stats） | `stats` | `ENABLE_STATS_APP`・`TUNNEL_HOST_STATS`・`AUTH_AUD_STATS` | 8766 |
 | 企業情報DB（companies） | `companies` | `ENABLE_COMPANIES_APP`・`TUNNEL_HOST_COMPANIES`・`AUTH_AUD_COMPANIES` | 8767 |
 | 審議会DB（deliberations） | `deliberations` | `ENABLE_DELIBERATIONS_APP`・`TUNNEL_HOST_DELIBERATIONS`・`AUTH_AUD_DELIBERATIONS` | 8768 |
+| 海外統計DB（intlstats・配線のみ＝登録簿が空の間は有効にしない） | `intlstats` | `ENABLE_INTLSTATS_APP`・`TUNNEL_HOST_INTLSTATS`・`AUTH_AUD_INTLSTATS` | 8769 |
 
 ---
 

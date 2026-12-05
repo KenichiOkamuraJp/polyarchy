@@ -22,6 +22,9 @@ fi
 if [[ "${ENABLE_DELIBERATIONS_APP:-false}" == "true" ]]; then
   DATA="$DATA MetricName=health,Dimensions=[{Name=service,Value=deliberations}],Value=$(probe 8768),Unit=None"
 fi
+if [[ "${ENABLE_INTLSTATS_APP:-false}" == "true" ]]; then
+  DATA="$DATA MetricName=health,Dimensions=[{Name=service,Value=intlstats}],Value=$(probe 8769),Unit=None"
+fi
 DISK=$(df --output=pcent / | tail -1 | tr -dc '0-9')
 DATA="$DATA MetricName=disk_used_percent,Dimensions=[{Name=service,Value=box}],Value=${DISK:-0},Unit=Percent"
 

@@ -33,6 +33,13 @@
             "timezone": "UTC"
           },
           {
+            "file_path": "/var/log/polyarchy/polyarchy-intlstats.log",
+            "log_group_name": "polyarchy/intlstats",
+            "log_stream_name": "{instance_id}",
+            "retention_in_days": 30,
+            "timezone": "UTC"
+          },
+          {
             "file_path": "/var/log/polyarchy/polyarchy-dataapply.log",
             "log_group_name": "polyarchy/dataapply",
             "log_stream_name": "{instance_id}",

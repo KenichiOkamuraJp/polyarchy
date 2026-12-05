@@ -12,6 +12,9 @@
   status=pass のエントリが落ちたら FAIL（todo の未達は許容）。expect=zero は「本当に無い語」＝total 0 を期待
   （照合の弱め過ぎ・収録範囲との同期の検知）。判定は行・カードベース（total は使わない）。
 
+- smoke の共通部（`check_tools`・`read_capture`）：どのコーパスでも同じ入口の契約＝ツールの顔ぶれ・`layer` の引数が無い・
+  全ツールに title と読み取り専用の注釈／捕捉ログの読み取り。コーパスごとの問（どの系列で何を確かめるか）は各コーパスの smoke が持つ。
+
 基準値・評価問はここに置かない（各コーパスの評価セットと README「品質の担保」）。
 """
 from __future__ import annotations
@@ -59,6 +62,36 @@ def payload(result) -> dict:
 def read_jsonl(path: Path) -> list[dict]:
     """評価セット（1 行＝1 問・空行と `#` の行は読まない）。"""
     return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
+
+
+# ---------------------------------------------------------------- smoke の共通部（入口の契約）
+
+# 値の厳密参照のサービスが公開するツール（名前順）。発見層 2 つ・参照層 2 つ・調査主体の一覧。
+TOOL_NAMES = ["find_statistics", "list_datasets", "list_sources", "lookup_panel", "lookup_statistic"]
+
+
+def check_tools(tools: list) -> bool:
+    """公開ツールの顔ぶれ・`layer` の引数が無い・全ツールに title と読み取り専用の注釈（表示つき・戻り値＝合否）。
+    tools＝`session.list_tools()` の tools。"""
+    ok = True
+    names = sorted(t.name for t in tools)
+    print(f"[1] 公開ツール: {names}")
+    ok &= names == TOOL_NAMES
+    for t in tools:
+        props = (t.input_schema or {}).get("properties", {})
+        if any("layer" in p.lower() for p in props):
+            print(f"    ✗ {t.name} に layer 引数がある"); ok = False
+        # 入口の契約（ルート README §2）＝全ツールに title と readOnlyHint
+        if not (t.annotations and t.annotations.read_only_hint and t.annotations.title
+                and t.annotations.destructive_hint is False and t.annotations.open_world_hint is False) or not t.title:
+            print(f"    ✗ {t.name} に title／注釈の title（annotations.title）／注釈の 3 つの明示（readOnlyHint=True・destructiveHint=False・openWorldHint=False）が無い"); ok = False
+    print("    layer 引数: なし（機密は要求不可）・全ツールに title と readOnlyHint")
+    return ok
+
+
+def read_capture(path: Path) -> list[dict]:
+    """捕捉ログ（1 行＝1 呼び出し）を読む。無ければ空。"""
+    return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()] if path.exists() else []
 
 
 # ---------------------------------------------------------------- 原典完全一致・fail-closed

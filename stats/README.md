@@ -72,7 +72,7 @@ stats/
 ├── ingest/
 │   ├── _base.py         取込の共通部品（fetch＝UA は curl 相当が既定＋Last-Modified→公表日＋指数バックオフ／is_numeric／assert_unique／
 │   │                    表読みの小物 _norm・cell_text・_decimals・_pick_row・_col_letter・_col_index／run_cli／finish）。表の読み方は共通化しない
-│   ├── seed_registry.py S 系列定義→registry（組合せ展開。分野タグは polyarchy_common.taxonomy.POLICY_TAGS を索引で参照）
+│   ├── seed_registry.py S 系列定義→registry（組合せ展開・書き出しは polyarchy_values の `Registry.write`。分野タグは polyarchy_common.taxonomy.POLICY_TAGS を索引で参照）
 │   ├── estat.py         e-Stat API v3（法人企業統計・CPI・労働力調査・人口推計・地方財政状況調査）
 │   ├── esri.py          内閣府 ESRI 国民経済計算 xlsx／旧基準 xls／QE CSV
 │   ├── boj_file.py      行＝期間・列＝項目の公表 xlsx（日銀 gap.xlsx・社人研 将来推計）

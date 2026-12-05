@@ -1,0 +1,41 @@
+# Polyarchy 海外統計DB（intlstats）の MCP サーバ——ほかのサービスとは別プロセス・別ホスト名。
+#   python -m intlstats.serving.mcp_server --http --port 8769
+# 層＝公開固定・fail-closed（該当なしは「ない」と返す）。モデル不要・軽量・ランタイム秘密なし。
+# 127.0.0.1 バインドで直露出しない。設置は bootstrap ⑩（ENABLE_INTLSTATS_APP=true のとき）。
+# 入口は cloudflared ingress の intlstats.<domain> → :8769。
+[Unit]
+Description=Polyarchy intlstats MCP server (Streamable HTTP :8769, layer=public fixed, fail-closed)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=polyarchy
+Group=polyarchy
+WorkingDirectory=/opt/polyarchy/polyarchy
+EnvironmentFile=-/etc/polyarchy/deploy.env
+# 秘密パス（MCP_HTTP_PATH=/mcp-<乱数>）＋認証（MCP_AUTH_*＝外部 IdP）。
+# bootstrap が SSM intlstats_http_path / auth_aud_intlstats から生成（パスが無ければ既定 /mcp。公開ホストがあるのに認証が無ければ bootstrap が FAIL）。
+EnvironmentFile=-/etc/polyarchy/intlstats.env
+Environment=PYTHONPATH=/opt/polyarchy/polyarchy
+Environment=INTLSTATS_QUERY_LOG=/opt/polyarchy/polyarchy/intlstats/data/query_log/queries.jsonl
+# 待受アドレスは MCP_HTTP_HOST（deploy.env・無ければ 127.0.0.1＝直露出しない）。ポートは cloudflared ingress・health と対なのでここで固定。
+# 封じ込め＝権限の昇格を封じ、コード・Python 環境・設定は読むだけにする。書ける先は捕捉ログのフォルダだけ
+# （実行中に書くのは polyarchy_common/capture.py の 1 か所）。/tmp はこのサービス専用。
+# ★実行中に書く先を足したら ReadWritePaths にも足す（足さないと Read-only file system＝捕捉ログは fail-open なので
+# 黙って書けなくなる）。フォルダは bootstrap が先に作る（無いと起動しない）。test_common が突き合わせる。
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/opt/polyarchy/polyarchy/intlstats/data/query_log
+ExecStart=/opt/miniconda/envs/polyarchy/bin/python -m intlstats.serving.mcp_server --http --port 8769
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+# rsyslog がサービス別ファイル（/var/log/polyarchy/<identifier>.log）へ振り分ける鍵（運用設計 §1.2・CW Logs 転送）。
+SyslogIdentifier=polyarchy-intlstats
+
+[Install]
+WantedBy=multi-user.target

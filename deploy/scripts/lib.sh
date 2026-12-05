@@ -86,7 +86,9 @@ load_env() {
     -var "tunnel_hostname_companies=${TUNNEL_HOST_COMPANIES:-}"
     -var "enable_deliberations_app=${ENABLE_DELIBERATIONS_APP:-false}"
     -var "tunnel_hostname_deliberations=${TUNNEL_HOST_DELIBERATIONS:-}"
-    -var "mcp_http_host=${MCP_HTTP_HOST:-127.0.0.1}"   # MCP 4 本の待受アドレス（deploy.env へ）。既定のまま使う
+    -var "enable_intlstats_app=${ENABLE_INTLSTATS_APP:-false}"
+    -var "tunnel_hostname_intlstats=${TUNNEL_HOST_INTLSTATS:-}"
+    -var "mcp_http_host=${MCP_HTTP_HOST:-127.0.0.1}"   # MCP の各サービスの待受アドレス（deploy.env へ）。既定のまま使う
     # recommendations の検索構成（既定＝本線 v7/qdrant。切り戻しは Qdrant 内 v6 の COLLECTION_NAME 切替＝
     # Chroma 経路はバッチ2 段4〔2026-08-28〕で全廃・vector_backend は qdrant のみ有効）。
     # ★シェルに export 済みの COLLECTION_NAME（ローカル運用）が混入しないよう env 側は RECOMMENDATIONS_ 接頭辞。
@@ -118,7 +120,7 @@ do_register_secrets() {
   # ＝トンネルの登録（cloudflared_tunnel_id・cloudflared_credentials）を警告つきで飛ばし、残りの登録へ進む。bootstrap ⑦ は未登録を
   # 警告して config を書かず、⑧ は公開ホストが無ければ認証なしで建てる（test_common の test_relay_wiring が固定）。
   # 公開ホストがあるのに TUNNEL_ID が無いのは従来どおり止める（公開に出るのに入口が無い）。
-  local pub_hosts="${TUNNEL_HOST_MCP:-}${TUNNEL_HOST_STATS:-}${TUNNEL_HOST_COMPANIES:-}${TUNNEL_HOST_DELIBERATIONS:-}"
+  local pub_hosts="${TUNNEL_HOST_MCP:-}${TUNNEL_HOST_STATS:-}${TUNNEL_HOST_COMPANIES:-}${TUNNEL_HOST_DELIBERATIONS:-}${TUNNEL_HOST_INTLSTATS:-}"
   if [[ -z "${TUNNEL_ID:-}" && -z "$pub_hosts" ]]; then
     warn "env に TUNNEL_ID も TUNNEL_HOST_* も無い＝トンネルを張らない箱（公開しない・中継の口だけ）としてトンネルの登録を飛ばす"
   else
@@ -193,7 +195,7 @@ do_register_secrets() {
     log "SSM: $SSM_PREFIX/access_team_domain"
     aws ssm put-parameter --overwrite --type String \
       --name "$SSM_PREFIX/access_team_domain" --value "$ACCESS_TEAM_DOMAIN" >/dev/null
-    for svc in stats mcp companies deliberations; do
+    for svc in stats mcp companies deliberations intlstats; do
       local var="ACCESS_AUD_$(echo "$svc" | tr a-z A-Z)" val; val="${!var:-}"
       if [[ -n "$val" ]]; then
         log "SSM: $SSM_PREFIX/access_aud_$svc"
@@ -204,13 +206,13 @@ do_register_secrets() {
   fi
 
   # 外部 IdP（個人認証・案 B＝docs/個人認証_案B設計.md）。env に AUTH_ISSUER と AUTH_AUD_STATS /
-  # AUTH_AUD_MCP / AUTH_AUD_COMPANIES / AUTH_AUD_DELIBERATIONS があれば登録。bootstrap が該当サービスの env に MCP_AUTH_*（resource URL は
+  # AUTH_AUD_MCP / AUTH_AUD_COMPANIES / AUTH_AUD_DELIBERATIONS / AUTH_AUD_INTLSTATS があれば登録。bootstrap が該当サービスの env に MCP_AUTH_*（resource URL は
   # TUNNEL_HOST_<SVC>＋秘密パスから合成）を書く。AUTH_AUD_<SVC> はサービス毎の有効化スイッチ兼 aud 値。
   if [[ -n "${AUTH_ISSUER:-}" ]]; then
     log "SSM: $SSM_PREFIX/auth_issuer"
     aws ssm put-parameter --overwrite --type String \
       --name "$SSM_PREFIX/auth_issuer" --value "$AUTH_ISSUER" >/dev/null
-    for svc in stats mcp companies deliberations; do
+    for svc in stats mcp companies deliberations intlstats; do
       local avar="AUTH_AUD_$(echo "$svc" | tr a-z A-Z)" aval; aval="${!avar:-}"
       if [[ -n "$aval" ]]; then
         log "SSM: $SSM_PREFIX/auth_aud_$svc"

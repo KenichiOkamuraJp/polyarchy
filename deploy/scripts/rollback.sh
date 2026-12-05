@@ -20,6 +20,7 @@ hosts_from_env() {
   STATS_HOST="${TUNNEL_HOST_STATS:-}"
   COMPANIES_HOST="${TUNNEL_HOST_COMPANIES:-}"
   DELIBERATIONS_HOST="${TUNNEL_HOST_DELIBERATIONS:-}"
+  INTLSTATS_HOST="${TUNNEL_HOST_INTLSTATS:-}"
 }
 
 # ── SSM でコマンド（★ダブルクオートを含めない単一文字列・; 連結可）を実行し stdout を返す ──
@@ -39,7 +40,7 @@ ssm_run() { # $1=instance-id  $2=command
 
 verify_public() { # /healthz は認証不要（WAF 除外）＝origin 生存の外形確認（ホストは対象環境の env から＝hosts_from_env）
   local pair name var host code
-  for pair in recommendations:MCP_HOST stats:STATS_HOST companies:COMPANIES_HOST deliberations:DELIBERATIONS_HOST; do
+  for pair in recommendations:MCP_HOST stats:STATS_HOST companies:COMPANIES_HOST deliberations:DELIBERATIONS_HOST intlstats:INTLSTATS_HOST; do
     name="${pair%%:*}"; var="${pair#*:}"; host="${!var:-}"
     if [[ -z "$host" ]]; then
       log "公開URL: ${name}＝env に TUNNEL_HOST が無い（公開していない・または env の不備）＝確かめない"
@@ -59,7 +60,7 @@ cmd_status() {
   echo "── EC2($name) iid=${iid:-なし} ──"
   if [[ -n "$iid" ]]; then
     echo -n "  instance state: "; aws ec2 describe-instances --instance-ids "$iid" --query 'Reservations[].Instances[].State.Name' --output text
-    ssm_run "$iid" 'for s in qdrant polyarchy-mcp polyarchy-stats polyarchy-companies qdrant-deliberations polyarchy-deliberations cloudflared; do echo $s=$(systemctl is-active $s); done' 2>/dev/null | sed 's/^/  service /' || echo "  (SSM 取得失敗)"
+    ssm_run "$iid" 'for s in qdrant polyarchy-mcp polyarchy-stats polyarchy-companies qdrant-deliberations polyarchy-deliberations polyarchy-intlstats cloudflared; do echo $s=$(systemctl is-active $s); done' 2>/dev/null | sed 's/^/  service /' || echo "  (SSM 取得失敗)"
   fi
   verify_public
 }

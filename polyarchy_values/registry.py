@@ -13,7 +13,7 @@
 コーパスの側で `Series`／`Registry` を継いで宣言する。**上書きしてよい箇所は下の一覧だけ**（ほかを上書きしない）：
 
   Series    … CORPUS・ORG_NAMES・SECTORS・REGION_LEVELS・DERIVED（payload に足す導出欄＝同名のプロパティを持つ）・
-              欄の既定値（region_codes ほか＝dataclass として宣言し直す）
+              欄の既定値（region_codes ほか＝dataclass として宣言し直す）・extra_violations（コーパスが足す検証）
   Registry  … SERIES・AGGREGATE_TOKENS・FREQ_DATASETS・DATASET_NOTES・EXTRA_FACETS・REBUILD_HINT・
               dim_label／dim_order・_match_extra／_rank_extra（追加の絞り込みと並び）・_collapse_extra（追加の畳み軸）・
               _catalog_row（目録の行に欄を足す）・load（置き場の既定値）
@@ -149,7 +149,11 @@ class Series:
         for c in self.components:
             if not _ID_RE.match(c):
                 errs.append(f"components: 命名規則違反 {c!r}")
-        return errs
+        return errs + self.extra_violations()
+
+    def extra_violations(self) -> list[str]:
+        """コーパスが足す検証（例：地域コードの形）。既定は「なし」。"""
+        return []
 
 
 # B23（2026-11-01）：登録簿の重複の多い欄は共有の表（series_shared.json）に 1 回だけ置き、行には番号（"<欄>@": i）を残す。
@@ -574,6 +578,45 @@ class Registry:
             groups.setdefault((s.org, s.dataset), []).append(s)
         out = [self._catalog_row(org, ds, ss) for (org, ds), ss in groups.items()]
         return sorted(out, key=lambda d: (d["sector"][0] if d["sector"] else "", d["org"], d["dataset"]))
+
+    @classmethod
+    def write(cls, path: Path, series: list[Series], *, command: str, definition: str) -> None:
+        """登録簿（series.jsonl）と共有の表（series_shared.json）を**組で**書く（片方だけ作り直さない＝load が sha256 で照合する）。
+        書く前に全系列を登録して検証する（違反・重複があれば例外＝何も書かない）。command＝作り直すコマンド・definition＝定義の
+        正のファイル（どちらも先頭のコメント行に残す＝生成物を手で直さないための案内）。重複の多い欄（SHARED_FIELDS）は共有の表に
+        1 回だけ置き、行には番号を残す（空の値は行にそのまま）。payload のうち、ほかから決まる欄（corpus・layer・date_int・
+        コーパスの導出欄）は保存しない。"""
+        reg = cls()
+        for s in series:
+            reg.register(s)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tables: dict[str, list] = {k: [] for k in SHARED_FIELDS}
+        index: dict[str, dict[str, int]] = {k: {} for k in SHARED_FIELDS}
+        rows = []
+        for s in series:
+            d = s.payload()
+            for k in ("corpus", "layer", "date_int", *s.DERIVED):
+                d.pop(k, None)
+            row = {}
+            for k, v in d.items():
+                if k in SHARED_FIELDS and v not in ("", {}, [], ()):
+                    key = json.dumps(v, ensure_ascii=False, sort_keys=True)
+                    if key not in index[k]:
+                        index[k][key] = len(tables[k])
+                        tables[k].append(v)
+                    row[k + "@"] = index[k][key]
+                else:
+                    row[k] = v
+            rows.append(row)
+        shared_text = json.dumps({"generated_by": f"{command}（series.jsonl と組で作る・片方だけ直さない）",
+                                  "fields": tables}, ensure_ascii=False, indent=1) + "\n"
+        shared_path(path).write_text(shared_text, encoding="utf-8")
+        sha = hashlib.sha256(shared_text.encode("utf-8")).hexdigest()
+        with path.open("w", encoding="utf-8") as f:
+            f.write(f"# 生成物: {command}（定義は {definition} が正）\n")
+            f.write(f"{SHARED_HEADER} {sha}（{shared_path(path).name}＝断層・注記・ライセンスなどの共有の表・行の \"<欄>@\" は表の番号）\n")
+            for row in rows:
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     @classmethod
     def load(cls, path: Path) -> "Registry":

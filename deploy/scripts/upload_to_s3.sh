@@ -59,7 +59,7 @@ data_syncs() {
     --exclude "qdrant/*" \
     --exclude "*.bak" --exclude "*.bak[0-9]" \
     --exclude "*.phase11*.bak" \
-    --exclude "eval/results/*" --exclude "stats/*" --exclude "companies/*" --exclude "deliberations/*" --exclude "query_log/*" \
+    --exclude "eval/results/*" --exclude "stats/*" --exclude "companies/*" --exclude "deliberations/*" --exclude "intlstats/*" --exclude "query_log/*" \
     --exclude "cache/*"  # 箱で作る（新着チェックの結果 等）＝手元の古い値を S3 に載せると bootstrap の同期が箱の最新を上書きする（2026-10-02）
 
   # stats（統計参照DB）のデータ＝S3 `data/stats/`（共通契約 §4）。registry（git 追跡・2MB）＋values（88MB）＋eval を運ぶ。
@@ -75,6 +75,14 @@ data_syncs() {
     say_sync "[upload] companies データ同期 → s3://$BUCKET/$DATA_PREFIX/companies/ （store/eval）"
     data_sync "$REPO_DIR/companies/data/" "companies/" \
       --exclude "cache/*" --exclude "verify/*" --exclude "logs/*" --exclude "query_log/*" --exclude "*.bak"
+  fi
+
+  # intlstats（海外統計DB）のデータ＝S3 `data/intlstats/`。registry（git 追跡）＋values＋eval を運ぶ（統計参照DB と同じ作り）。
+  # cache/（原本・取込時のみ使用）・query_log/（箱で生成する燃料）は運ばない。登録簿が無い環境では何もしない＝S3 側を空にしない。
+  if [[ -f "$REPO_DIR/intlstats/data/registry/series.jsonl" ]]; then
+    say_sync "[upload] intlstats データ同期 → s3://$BUCKET/$DATA_PREFIX/intlstats/ （registry/values/eval）"
+    data_sync "$REPO_DIR/intlstats/data/" "intlstats/" \
+      --exclude "cache/*" --exclude "query_log/*" --exclude "*.bak"
   fi
 
   # deliberations（審議会議事録DB）のデータ＝S3 `data/deliberations/bundle/`（Qdrant のスナップショット＋語彙・目録・解析結果＝

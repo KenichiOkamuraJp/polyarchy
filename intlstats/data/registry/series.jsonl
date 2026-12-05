@@ -1,0 +1,2 @@
+# 生成物: python -m intlstats.ingest.seed_registry（定義は intlstats/ingest/seed_registry.py が正）
+# shared-sha256: e1bfe1d90297aa2da5ed62cc8f38bedc83b2a22ae9dea2ba6f0c35866030d697（series_shared.json＝断層・注記・ライセンスなどの共有の表・行の "<欄>@" は表の番号）

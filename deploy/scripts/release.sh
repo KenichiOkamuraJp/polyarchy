@@ -7,8 +7,8 @@
 # 工程（一気通貫＝手順を飛ばす余地を作らない・運用設計 §2.4／RUNBOOK §5）:
 #   ⓪ 配る前の確認（release_preflight.sh）＝qdrant のマウント元・AWS プロファイル・コレクション名・調整値の混入・
 #      ロックとの一致・BM25 語彙と索引・コードの範囲の未コミット（測るもの＝配るもの を機械で確かめる）
-#   ① 品質ゲート実行（一覧と基準はルート README「品質の担保」＝本数をここに写さない。companies・deliberations は env の
-#      ENABLE_COMPANIES_APP／ENABLE_DELIBERATIONS_APP=true のときだけ〔deliberations は束の書き出しも〕。qdrant-dev〔と審議会DB の qdrant-delib〕起動が前提）
+#   ① 品質ゲート実行（一覧と基準はルート README「品質の担保」＝本数をここに写さない。companies・deliberations・intlstats は env の
+#      ENABLE_<サービス>_APP=true のときだけ〔deliberations は束の書き出しも〕。qdrant-dev〔と審議会DB の qdrant-delib〕起動が前提）
 #   ② 全 PASS を機械判定（アンカーは ALL 行の数値と基準値・それ以外は各ゲートの終了コード。1つでも FAIL なら upload せず終了＝箱には何も起きない）
 #   ③ qdrant-dev の中から読み取りの権限を揃えて止め、upload_to_s3.sh（上る元が全部読めることを確かめてからデータ転送。転送失敗でもマニフェストは書かれない）
 #   ④ リリースマニフェスト release/data.json を最後に書く（→ 箱の polyarchy-dataapply.timer が
@@ -122,6 +122,20 @@ if [[ "${ENABLE_DELIBERATIONS_APP:-false}" == "true" ]]; then
   DELIB_GATES="5/5 PASS（hit@5 ${D_HIT5}%・MRR ${D_MRR}）"
   DELIB_POINTS="$(python3 -c "import json; print(json.load(open('deliberations/data/bundle/deliberations_v1/bundle.json'))['points'])")"
 fi
+# intlstats（海外統計DB）も opt-in＝env の ENABLE_INTLSTATS_APP=true のときだけゲートに入る。
+# 有効なのに登録簿か値が空なら中止する（黙って省かない＝空のまま箱で有効にする配布を出さない）。
+INTL_GATES="対象外"; INTL_SERIES_N=0
+if [[ "${ENABLE_INTLSTATS_APP:-false}" == "true" ]]; then
+  INTL_SERIES_N="$(awk 'NF && $1 !~ /^#/ {n++} END {print n+0}' intlstats/data/registry/series.jsonl)"
+  [[ "$INTL_SERIES_N" -gt 0 ]] && compgen -G "intlstats/data/values/*.jsonl" >/dev/null \
+    || fail "ENABLE_INTLSTATS_APP=true だが intlstats の登録簿か値が空（取込 or S3 から復元＝RUNBOOK §3。空のまま有効にしない）"
+  say "  [+4] intlstats 4 ゲート（exit code が合否）"
+  python -m intlstats.eval.mcp_smoke    >>"$GATE_LOG" 2>&1 || fail "intlstats mcp_smoke FAIL"
+  python -m intlstats.eval.exact_match  >>"$GATE_LOG" 2>&1 || fail "intlstats exact_match FAIL"
+  python -m intlstats.eval.test_core    >>"$GATE_LOG" 2>&1 || fail "intlstats test_core FAIL"
+  python -m intlstats.eval.find_quality >>"$GATE_LOG" 2>&1 || fail "intlstats find_quality FAIL"
+  INTL_GATES="4/4 PASS"
+fi
 echo "② 全ゲート PASS ✅"
 
 say "③ 配布（qdrant-dev 停止 → upload → 再開）"
@@ -151,9 +165,9 @@ json.dump({
   "code_version": "$GITV",
   "gates": {"hit5_pct": float("$HIT5"), "mrr": float("$MRR"),
              "filter": "PASS", "multistage": "PASS", "smoke": "PASS", "concurrency": "PASS",
-             "stats": "4/4 PASS", "common": "PASS", "companies": "$COMPANIES_GATES", "deliberations": "$DELIB_GATES"},
+             "stats": "4/4 PASS", "common": "PASS", "companies": "$COMPANIES_GATES", "deliberations": "$DELIB_GATES", "intlstats": "$INTL_GATES"},
   "scale": {"stats_series": int("$SERIES_N"), "recommendations_docs": int("$DOCS_N"), "companies": int("$COMPANIES_N"),
-            "deliberations_points": int("$DELIB_POINTS")},
+            "deliberations_points": int("$DELIB_POINTS"), "intlstats_series": int("$INTL_SERIES_N")},
   "measured": {"retrieval": os.environ.get("RETRIEVAL_CFG", ""), "collection": "$COLLECTION_NAME", "lock": "match",
                "qdrant_mount": "recommendations/data/qdrant（配布するフォルダの・照合済み）"},
   "released_by": "release.sh（配る前の確認とゲート全 PASS 時のみ本ファイルが書かれる）",

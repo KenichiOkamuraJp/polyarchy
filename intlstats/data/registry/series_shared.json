@@ -1,0 +1,12 @@
+{
+ "generated_by": "python -m intlstats.ingest.seed_registry（series.jsonl と組で作る・片方だけ直さない）",
+ "fields": {
+  "breaks": [],
+  "notes": [],
+  "license": [],
+  "citation_template": [],
+  "table_title": [],
+  "stat_name": [],
+  "source_url": []
+ }
+}

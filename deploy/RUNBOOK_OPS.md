@@ -401,6 +401,19 @@ bash deploy/scripts/release.sh staging                     # 配る前の確認�
 - **guard**＝`RL_HOSTS` に既存の全ホストと `deliberations.<domain>` を並べる（`cloudflare-guard.sh` 冒頭の例）。
 - **公開ページ**＝`deploy/pages/deliberations.html`（2026-10-04 に原稿から移し、入口・利用規約・プライバシーポリシーに足した）。接続確認の後に Pages へ（deploy/pages/README.md）。
 
+### サービスを足す（intlstats を有効にする・2026-12-05 配線）
+
+配線はコードに入っている（`ENABLE_INTLSTATS_APP` の opt-in・既定 false）。手順は上の companies と同じ型で、名前を置き換える（`companies`→`intlstats`・ポート :8767→:8769・SSM `intlstats_http_path`／`auth_aud_intlstats`・env `ENABLE_INTLSTATS_APP`／`TUNNEL_HOST_INTLSTATS`／`AUTH_AUD_INTLSTATS`）。違うところだけ：
+
+- **有効にするのは、系列と値が入ってから**：配線を入れた時点の登録簿は空＝フラグを立てた配布は `release.sh` が「登録簿か値が空」で止める（何も配らない）。系列を統計参照DB から移す変更と同じ配布で立てる（[海外統計DB の開発計画](../docs/海外統計DB_開発計画.md) §9.2）。
+- **配布は 2 回に分ける**（deliberations と同じ理由）：フラグを false のまま配線入りのコードを 1 回配布 → ダッシュボードで版一致を確認 → フラグを立てて 2 回目。1 回目の後に見ること＝既存のサービスが不変・`polyarchy-intlstats` の unit が箱に無い。
+- **terraform（手順 5）は 2 回目の `release.sh` の直前**（ロググループを先に作る・health-intlstats の ALARM は 2 回目の適用までの間だけ）。フラグが false のままでも、箱ロールの `data/intlstats/query_log/*` の書込先と S3 のライフサイクル `intlstats-query-log-retention-30d` は差分に出る＝想定内。
+- **データ**：S3 `data/intlstats/`（登録簿と値）。配布用のクローンの `intlstats/data/values/` に値があること（統計参照DB の値と同じく、開発用で取り込んだら置き場を写してから release）。モデル・Qdrant は要らない。
+- **箱のメモリ**：統計参照DB と同じ作り＝同程度の見込み（実測は有効にした配布の後にダッシュボード①で）。
+- **guard**＝`RL_HOSTS` に既存の全ホストと `intlstats.<domain>` を並べる。
+- **公開ページ**＝原稿は系列を移す段で書く（`deploy/pages/` に置いたファイルは次の Pages の更新でそのまま公開される＝サービスが立つ前に置かない）。接続確認の後に Pages へ。
+- **コネクタ**＝有効にした後に作る。作った後はツールの定義を変えない（ルート CLAUDE.md §5）。
+
 ### 配布用のクローンを開発用と分ける（推奨・2026-09-19）
 
 `release.sh` が箱へ送るコードは **git の追跡ファイルだけ（`git archive HEAD`）**（2026-10-09〜・`upload_to_s3.sh`。それまでは作業フォルダを
