@@ -31,7 +31,7 @@ from pathlib import Path
 
 from polyarchy_common.capture import load_records
 from polyarchy_common.logsetup import configure_quiet_logging, get_logger
-from polyarchy_common.usage_report import (companies_enabled, deliberations_enabled, freshness_summary,
+from polyarchy_common.usage_report import (INTL_FRESHNESS_RUN, companies_enabled, deliberations_enabled, freshness_summary,
                                            healthz_targets, intlstats_enabled, pct, probe_healthz)
 
 configure_quiet_logging()
@@ -289,16 +289,17 @@ def update_check_summary() -> dict:
         return {}
 
 
-def stats_changed_summary() -> dict:
-    """stats freshness --json の直近実行結果から changed=true の件数（無ければ空）。"""
+def stats_changed_summary(path=None) -> dict:
+    """freshness --json の直近実行結果から changed=true の件数（無ければ空）。既定は統計参照DB のもの（海外統計DB は path で）。"""
     try:
-        rows = json.loads(FRESHNESS_RUN_PATH.read_text(encoding="utf-8"))
-        if isinstance(rows, dict):
-            rows = rows.get("rows", [])
+        doc = json.loads((path or FRESHNESS_RUN_PATH).read_text(encoding="utf-8"))
+        rows = doc.get("rows", []) if isinstance(doc, dict) else doc
+        checked_at = doc.get("checked_at", "") if isinstance(doc, dict) else ""
         changed = [r for r in rows if r.get("changed") is True]
         # 取込待ち＝検知した後まだ取り込まれていない（日次の差分の「変化」は翌日に消える＝溜まっている分はこちら）
         pending = sorted((r for r in rows if r.get("pending_since")), key=lambda r: r["pending_since"])
-        return {"n": len(rows), "changed": len(changed),
+        return {"n": len(rows), "changed": len(changed), "checked_at": checked_at,
+                "errors": sorted(str(r.get("dataset", "?")) for r in rows if r.get("status") == "error"),
                 "datasets": sorted({str(r.get("dataset", r.get("key", "?"))) for r in changed})[:6],
                 "pending": len(pending), "oldest": pending[0]["pending_since"] if pending else "",
                 "pending_datasets": [str(r.get("dataset", "?")) for r in pending][:6]}
@@ -455,6 +456,18 @@ def render(generated_at: str, env_name: str) -> str:
             oldest = f"・最古 {e(sc['oldest'])} に検知" if sc["oldest"] else ""
             parts.append(f"<p><b>stats 取込待ち</b>（検知した後まだ取り込まれていない＝上の「変化」は日次の差分で翌日には消える）："
                          f"<b>{sc['pending']} 件</b>{oldest}（{pds}）</p>")
+    if intlstats_enabled():
+        # 海外統計DB の取得元の確認（更新チェックが有効な箱でだけ書く）。国際機関の最新年は収録と直接比べる＝溜まっても消えない
+        si = stats_changed_summary(INTL_FRESHNESS_RUN)
+        if si:
+            ds = "・".join(e(x) for x in si["datasets"]) or "—"
+            pds = "・".join(e(x) for x in si["pending_datasets"]) or "—"
+            oldest = f"・最古 {e(si['oldest'])} に検知" if si["oldest"] else ""
+            err = f"／確認できず：{e('・'.join(si['errors']))}" if si["errors"] else ""
+            parts.append(f"<p><b>intlstats 取得元の更新検知</b>：<b>変化 {si['changed']} 件</b>／{si['n']} 確認（{ds}）・"
+                         f"<b>取込待ち {si['pending']} 件</b>{oldest}（{pds}）・最終確認 {e(_jst(si['checked_at']) or '—')}{err}</p>")
+        else:
+            parts.append("<p><b>intlstats 取得元の更新検知</b>：まだ結果が無い（更新チェックの次の実行で出る）</p>")
 
     # ④ 利用（直近 4 週）
     parts.append("<h2>④ 利用（直近 4 週・詳細は ops/report/usage_report.html）</h2>")

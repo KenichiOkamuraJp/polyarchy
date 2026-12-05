@@ -47,7 +47,7 @@ Polyarchy はサービス全体の名前。実体は**コーパス（文書ジ�
 polyarchy/
 ├── polyarchy_common/     共通契約：メタデータ共通コア（層の不変条件）・分野タグ21分類・ログ/stdio保護・捕捉ログ・Access JWT・MCP HTTP 定型
 ├── polyarchy_retrieval/  文書検索の部品（分かち書き・BM25・RRF・埋め込み/リランカーの登録・Qdrant ストア〔layer 必須〕）＝torch を引くので共通契約と分ける
-├── polyarchy_values/     値の厳密参照の部品（期間表記の解釈・値ストア・系列の登録簿と発見層の検索・「探す・引く」の本体・評価の実行部）＝統計参照DB と海外統計DB が使う（置き場と語彙は各サービスが渡す）
+├── polyarchy_values/     値の厳密参照の部品（期間表記の解釈・値ストア・系列の登録簿と発見層の検索・「探す・引く」の本体・評価の実行部・取込の共通部品・鮮度確認の枠）＝統計参照DB と海外統計DB が使う（置き場と語彙・取得元ごとの規則は各サービスが渡す）
 ├── recommendations/               政策主張DB（経済団体の提言＋政府の主張系文書）
 │   ├── core/             検索スタックの固有部分（config・フィルタ・比較型の分解・llama_index の包装・search_api・多段。部品は polyarchy_retrieval）
 │   ├── serving/          入口（mcp_server。参照用 Web UI は 2026-09-02 廃止・2026-10-09 コード削除）
@@ -55,7 +55,7 @@ polyarchy/
 │   ├── eval/             評価セット運用・回帰ゲート・スモークテスト
 │   └── data/             PDF・catalog・eval・捕捉ログ（大物は S3 管理・git 外）
 ├── stats/                統計参照DB — 主張↔事実の突き合わせ。ベクトルではなく発見層（目録・系列検索）＋厳密参照層（値の完全一致）。core/ingest/serving/eval/ops/docs（仕組みは polyarchy_values・ここは語彙と取得元に固有の規則）
-├── intlstats/            海外統計DB（国際機関・外国政府の統計の値の厳密参照。2026-12-05 配線・opt-in＝ENABLE_INTLSTATS_APP・**登録簿はまだ空＝箱では無効**。仕組みは polyarchy_values・ここは語彙と国コードの規則。core/ingest/serving/eval/docs）
+├── intlstats/            海外統計DB（国際機関・外国政府の統計の値の厳密参照。2026-12-05 配線・opt-in＝ENABLE_INTLSTATS_APP。国際機関と米国・EU の統計機関の系列＝統計参照DB から移している途中〔進捗は残タスク〕。仕組みは polyarchy_values・ここは語彙と国コードの規則・取得元ごとの取込。core/ingest/ops/serving/eval/docs）
 ├── deliberations/        審議会議事録DB（2026-10-04 配線・opt-in＝ENABLE_DELIBERATIONS_APP。docs/＝再配布条件・収録範囲。原文・中間物・索引は data/＝git 外）
 ├── deploy/               AWS 構成（Terraform / bootstrap / systemd / Cloudflare / 運用手順）— 全サービス共通
 ├── ops/usage/            週次利用レポートの集計の出力先（weekly.jsonl＝数字のみ。実利用の数字なので git 外。生成は `python -m polyarchy_common.usage_report`）
@@ -170,12 +170,12 @@ Chroma 経路はバッチ2 段4〔2026-08-28〕で全廃＝v5 データは S3 `d
 
 | ゲート | 基準 |
 |---|---|
-| `python -m intlstats.eval.mcp_smoke` | MCP 疎通・ツールの顔ぶれ・`region` が必須（省いた呼び出しを受け付けない）・fail-closed・stdout クリーン |
-| `python -m intlstats.eval.test_core` | 語彙と国コードの検証・登録簿の組の照合・「探す・引く」と理由コード（近い国・近い期を返さない）・目録・一覧・検索・ヘルスチェックが値を抱え込まない・登録簿が定義から作り直したものと同じ・統計参照DB を読み込まない（ネットワーク不要） |
-| `python -m intlstats.eval.exact_match` | **原典完全一致**＝正例・負例とも全件 PASS（評価セットは系列を移す段で入れる＝それまでは空で FAIL の作り） |
-| `python -m intlstats.eval.find_quality` | 発見層の到達率＝全問 PASS（同上） |
+| `python -m intlstats.eval.mcp_smoke` | MCP 疎通・ツールの顔ぶれ・`region` が必須（省いた呼び出しを受け付けない）・fail-closed・stdout クリーン・代表の系列の値が値ストアと同じ文字列で出典つきで返る・持っていない国と 2 文字の国コードに値を返さない・部門の絞り込み（登録簿か代表の系列の値が空なら FAIL） |
+| `INTLSTATS_TEST_STRICT=1 python -m intlstats.eval.test_core` | 語彙と国コードの検証・登録簿の組の照合・「探す・引く」と理由コード（近い国・近い期を返さない）・目録・一覧・検索・ヘルスチェックが値を抱え込まない・登録簿が定義から作り直したものと同じ・統計参照DB を読み込まない・系列の宣言（数の下限・部門・再配布条件・期の定義・国内の系列に触れる文）・取得元の型の配線の網羅・評価問の数の下限・**サービスをまたぐ検査**（OECD の産業別統計の日本の値＝統計参照DB の国民経済計算の値。統計参照DB の値のファイルをデータとして読む）（ネットワーク不要）。値のファイルに依存する検査は STRICT でスキップ 0（release.sh はこの形で呼ぶ＝統計参照DB の値も手元に要る） |
+| `python -m intlstats.eval.exact_match` | **原典完全一致**＝正例 44 問が全問一致・負例 10 問が全問 fail-closed（2026-12-05・統計参照DB から移した問。評価セットが空なら FAIL） |
+| `python -m intlstats.eval.find_quality` | 発見層の到達率＝28 問（status=pass の問が落ちたら FAIL・2026-12-05） |
 
-登録簿が空の間（箱で無効の間）に開発側で回すのは上の 2 本（`mcp_smoke`・`test_core`）と共通契約の単体テスト。
+箱で無効の間も、開発側では 4 本とも回す（値のファイルが手元に要る）。データを更新したときは `intlstats.ops.refresh` が同じ 4 本を回す。
 
 ### 共通
 

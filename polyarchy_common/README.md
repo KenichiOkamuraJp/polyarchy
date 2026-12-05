@@ -46,7 +46,7 @@ torch・sentence-transformers を引くため、共通契約に入れると stat
 層の不変条件は `polyarchy_retrieval` の側でも守る（検索の Filter に `layer` の条件が無ければ拒む）。
 
 **値の厳密参照の部品も本パッケージに入れない**（2026-12-05）＝期間表記の解釈・値ストア・系列の型と登録簿・発見層の検索と並び・
-「探す・引く」の本体・評価の実行部は共有ライブラリ `polyarchy_values`（[docstring](../polyarchy_values/__init__.py) が仕様）。
+「探す・引く」の本体・評価の実行部・取込の共通部品・鮮度確認の枠は共有ライブラリ `polyarchy_values`（[docstring](../polyarchy_values/__init__.py) が仕様）。
 本パッケージは全サービスが受け取る契約（層・分野タグ・MCP 入口の作法）に限る＝値を返すコーパスだけが使う部品は別に置く。
 第三者の依存は足していない（共通契約と MCP の SDK だけ）。語彙・置き場・取得元に固有の規則は各コーパスが型を継いで宣言する。
 共有ライブラリはサービスを import しない・サービスは互いを import しない（`test_common` が検査）。

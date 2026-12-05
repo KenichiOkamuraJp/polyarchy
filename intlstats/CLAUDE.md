@@ -1,6 +1,6 @@
 # intlstats — 海外統計DB（Polyarchy の兄弟サービス）
 
-> **状態：規約（セッション作業規約）。** 起案 2026-12-05（段 1＝骨組みと箱の配線・登録簿は空）。
+> **状態：規約（セッション作業規約）。** 起案 2026-12-05（同日に統計参照DB の海外の系列・値・評価問・取込を入れた）。
 > 計画＝[docs/海外統計DB_開発計画.md](../docs/海外統計DB_開発計画.md)・進捗＝[docs/残タスク.md](../docs/残タスク.md)（B56）。
 
 このフォルダで作業するセッションへの規約。**目的＝把握すべき範囲を本サービスに閉じる**。
@@ -30,7 +30,11 @@
 python -m intlstats.serving.mcp_server                      # stdio
 python -m intlstats.serving.mcp_server --http --port 8769   # Streamable HTTP（配信形）
 python -m intlstats.eval.mcp_smoke                          # スモーク（疎通・fail-closed・region が必須・stdout クリーン）
-python -m intlstats.eval.test_core                          # 単体の検査（語彙・国コード・探す・引く）
+python -m intlstats.eval.test_core                          # 単体の検査（語彙・国コード・探す・引く・系列の宣言・配線・またぐ検査）
+python -m intlstats.eval.exact_match                        # 原典完全一致（正例・負例）
+python -m intlstats.eval.find_quality                       # 発見層の到達
+python -m intlstats.ops.freshness                           # 取得元に新しいデータが出たか（読み取りだけ・通信する）
+python -m intlstats.ops.refresh --dry-run                   # 定型更新の計画だけ（--dry-run を外すと再取込 → ゲート・コミットはしない）
 python -m intlstats.ingest.seed_registry                    # 登録簿を定義から作り直す（生成物＝data/registry/ の 2 ファイル）
 python -m polyarchy_common.tests.test_common                # 共通契約の単体テスト
 ```
@@ -42,6 +46,11 @@ python -m polyarchy_common.tests.test_common                # 共通契約の単
 - ★ **登録簿（`data/registry/series.jsonl` と `series_shared.json`）は生成物**＝手で直さない。定義（`ingest/seed_registry.py`）を直して作り直す（`test_core` が「定義から作り直したものと 1 バイトも違わない」を見る）。2 ファイルは組（sha256 で照合）＝片方だけ変えると読み込みで止まる。
 - ★ **ツールの定義（名前・説明・引数）とサーバの説明は、コネクタが作られた後は変えない**（記録＝`polyarchy_common/tests/tool_definitions/intlstats.json`・変えると ChatGPT のコネクタは作り直し）。コネクタがまだ無い間（箱で有効にする配布まで）は、意図して変えて記録を取り直してよい。
 - ★ **箱で有効にする（`ENABLE_INTLSTATS_APP=true`）のは、系列と値を入れてから**＝空のまま有効にした配布は `release.sh` が止める。手順は [deploy/RUNBOOK_OPS.md](../deploy/RUNBOOK_OPS.md) §5「サービスを足す（intlstats）」。
+- ★ **統計参照DB から同じ系列を外す配布が済むまで、海外の系列の定型更新（`ops/refresh`）を流さない**（統計参照DB の側でも流さない）＝片方だけ値が新しくなり、同じ系列 ID の答えが 2 つのサービスで食い違う。
+- ★ **部門は `ingest/seed_registry.py` の表（dataset ごとの既定と、指標ごとの例外）で決める**＝国内で対応する統計と同じ部門。部門の語彙は統計参照DB と同じで、ツールの説明に並んでいる＝語彙を変えるとコネクタは作り直し。
+- ★ **国内の系列に触れる文（注記・dataset の注記）には「統計参照DB の系列」と添える**＝このサービスでは引けない系列 ID を裸で書かない（`test_core` が見る）。
+- ★ **取得元の型を足したら `ops/refresh.py`（型→取込）と `ops/freshness.py`（探り方）に足す**。機関を足したら `core/registry.py` の機関名と `core/licenses.py` にも（型の配線の漏れと、ライセンスの区分が付いていない系列は `test_core` が落とす。機関名は検査が無い＝無いとコードのまま表示される）。
+- ★ **`test_core` のサービスをまたぐ検査は、統計参照DB の値のファイルをデータとして読む**（`stats/` のソースは読まない）。手元に無ければ飛ばす＝配布のゲートは `INTLSTATS_TEST_STRICT=1` で、飛ばしたら落ちる。
 - ★ **値を返さずに多くの系列を見る処理（目録・一覧・検索の行・ヘルスチェック）は、値ストアの `has_data`・`period_bounds`・`last_period` だけを使う**（2026-12-05）＝この 3 つは値を抱えない。`lookup`・`periods` などは系列の値を全部読んで抱える＝全系列に回すと、サービスのメモリが値の全量に近づく（統計参照DB で目録 1 回が 0.15 GB → 2.6 GB になっていた）。`/healthz` は定期的に呼ばれる＝ここで値を抱えると、起動してすぐに全部を抱える。`test_core` が見る。
 - 系列の `notes` に、その dataset の全系列に共通の語を書かない・評価問は時間で壊れない形で作る（`@last+N`）＝統計参照DB で踏んだ地雷と同じ（[stats/CLAUDE.md](../stats/CLAUDE.md)「取込の地雷」は読んでよい文書）。
 - 運用の地雷（トンネル・IP 許可リスト・秘密の置き場）はルート [CLAUDE.md](../CLAUDE.md) §5。

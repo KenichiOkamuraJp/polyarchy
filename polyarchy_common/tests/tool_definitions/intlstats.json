@@ -1,5 +1,5 @@
 {
- "instructions": "Polyarchy 海外統計DB（intlstats）。国際機関・外国政府が定義・公表した統計の「値の厳密参照」サービス（読み取り専用・公開データのみ）。日本の政府・日本銀行などが公表する日本の公的統計は、このサービスではなく統計参照DB（別のコネクタ）の範囲。定義は各機関・各国政府のもの＝日本の国内統計の値と並べて差や比を取らない（国どうしの比較は、同じ機関の同じ系列の中で行う）。2層構造：発見層（list_datasets＝目録／find_statistics＝系列検索）と参照層（lookup_statistic＝値の完全一致参照／lookup_panel＝複数系列の一括参照）。国は参照層の region 引数（ISO 3166-1 の 3 文字＝例 USA・DEU・JPN）で**必ず指定する**（既定の国は無い）。国名・年は検索語に入れない（系列の表題は指標の名前だけ＝国は region・年は period）。値は公表どおりの文字列で返し（換算・丸め・季調・接続なし）、該当が無ければ found=false と理由を返す（近似値・補間値・近い国の値は返さない）。各値には出典（統計名・調査主体・表・アクセサ・URL・取得日・引用1行）と license（再配布・商用利用条件：◎＝出典明示で商用可／○＝可だが条件あり／△＝商用は要相談）が付く。status=guide の系列は値を持たず、原典の読み方だけを返す。国際機関・外国政府の統計の値や有無を扱うときは Web 検索より先にまず list_datasets／find_statistics で収録を確認する（未収録なら found=false が理由付きで返る＝それが確認の根拠になる）。統計値そのものは各公表機関に帰属し、本サービスは値を保証しない（原典で確認すること）。",
+ "instructions": "Polyarchy 海外統計DB（intlstats）。国際機関・外国政府が定義・公表した統計の「値の厳密参照」サービス（読み取り専用・公開データのみ）。日本の政府・日本銀行などが公表する日本の公的統計は、このサービスではなく統計参照DB（別のコネクタ）の範囲。定義は各機関・各国政府のもの＝日本の国内統計の値と並べて差や比を取らない（国どうしの比較は、同じ機関の同じ系列の中で行う）。2層構造：発見層（list_datasets＝目録／find_statistics＝系列検索）と参照層（lookup_statistic＝値の完全一致参照／lookup_panel＝複数系列の一括参照）。国は参照層の region 引数（ISO 3166-1 の 3 文字＝例 USA・DEU・JPN）で**必ず指定する**（既定の国は無い）。系列ごとに使える region のコードは、発見層が返す region_codes が正。国名・年は検索語に入れない（系列の表題は指標の名前だけ＝国は region・年は period）。値は公表どおりの文字列で返し（換算・丸め・季調・接続なし）、該当が無ければ found=false と理由を返す（近似値・補間値・近い国の値は返さない）。各値には出典（統計名・調査主体・表・アクセサ・URL・取得日・引用1行）と license（再配布・商用利用条件：◎＝出典明示で商用可／○＝可だが条件あり／△＝商用は要相談）が付く。status=guide の系列は値を持たず、原典の読み方だけを返す。国際機関・外国政府の統計の値や有無を扱うときは Web 検索より先にまず list_datasets／find_statistics で収録を確認する（未収録なら found=false が理由付きで返る＝それが確認の根拠になる）。統計値そのものは各公表機関に帰属し、本サービスは値を保証しない（原典で確認すること）。",
  "name": "polyarchy-intlstats",
  "tools": [
   {
@@ -9,7 +9,7 @@
     "readOnlyHint": true,
     "title": "海外の統計系列を探す（発見層）"
    },
-   "description": "国際機関・外国政府の統計系列を**探す**（発見層）。値は返さない＝値は lookup_statistic で厳密参照する。\n        日本の公的統計は対象外（統計参照DB＝別のコネクタ）。\n\n        引数：query=語（統計名・系列ID・表題の部分一致。**国名・年は入れない**＝国は lookup の region・年は period）／\n        tags=分野タグ（21分類・政策主張DBと同じ語彙）／org=調査主体コード（list_sources の code）／\n        kind=observation|projection（推計値を区別）／freq=a|fy|q|fq|h|m|d（期間粒度コード）／dataset=目録（list_datasets）の dataset 名で絞る／\n        industry・size＝dims `<業種>-<規模>` の各トークンで絞る（系列 ID の dims 部分と同じ語。語彙は dataset ごと＝families の dims）／limit（≤50）。\n        **並びは決定的**：全体（全産業・全規模）の系列が先・業種/規模の細分は後 → 表題一致 → 系列 ID。\n        **細分は畳む**：業種・規模の細分は families（kind=series_family）に 1 枚で返す（全体系列は series 行に残す。id_pattern に dims の slug を\n        埋めて lookup）。industry または size を指定すると畳まずに行で返す。total＝全該当数・truncated＝limit で切れたとき true。\n        **「どんなデータがあるか」の全体像は先に list_datasets**（目録）を呼び、そこから dataset を指定してここで掘る。\n        返り値：系列一覧（series_id・title・unit・freq・granularity・first_period/last_period・basis・status・region_codes＝値を持つ国の一覧・\n        accessor.type・タグ）。status=planned の系列は**未収録**（取得元は特定済みだが値を持たない。lookup は found=false）。\n        status=guide の系列は**値を持たない**（取得元の再配布条件により発見層のみ）＝lookup は found=false・reason=guide_only と\n        原典の読み方を返すので、値は利用側で原典から読む。\n        層は公開固定。該当が無ければ count=0（推測で近い系列を返さない）。\n        ",
+   "description": "国際機関・外国政府の統計系列を**探す**（発見層）。値は返さない＝値は lookup_statistic で厳密参照する。\n        日本の公的統計は対象外（統計参照DB＝別のコネクタ）。\n\n        引数：query=語（統計名・系列ID・表題の部分一致。**国名・年は入れない**＝国は lookup の region・年は period）／\n        tags=分野タグ（21分類・政策主張DBと同じ語彙）／org=調査主体コード（list_sources の code）／\n        sector=部門（完全一致。有効値＝マクロ／企業／家計・労働／物価・金融／財政／人口／対外・国際＝統計参照DBと同じ語彙。\n        「家計・労働」「物価・金融」「対外・国際」は中黒込みで 1 部門＝「労働」「物価」単独は語彙外）／\n        kind=observation|projection（推計値を区別）／freq=a|fy|q|fq|h|m|d（期間粒度コード）／dataset=目録（list_datasets）の dataset 名で絞る／\n        industry・size＝dims `<業種>-<規模>` の各トークンで絞る（系列 ID の dims 部分と同じ語。語彙は dataset ごと＝families の dims）／limit（≤50）。\n        **並びは決定的**：全体（全産業・全規模）の系列が先・業種/規模の細分は後 → 表題一致 → 系列 ID。\n        **細分は畳む**：業種・規模の細分は families（kind=series_family）に 1 枚で返す（全体系列は series 行に残す。id_pattern に dims の slug を\n        埋めて lookup）。industry または size を指定すると畳まずに行で返す。total＝全該当数・truncated＝limit で切れたとき true。\n        **「どんなデータがあるか」の全体像は先に list_datasets**（目録）を呼び、そこから dataset を指定してここで掘る。\n        返り値：系列一覧（series_id・title・unit・freq・granularity・first_period/last_period・basis・status・\n        **region_codes＝その系列で lookup の region に使えるコードの一覧**・accessor.type・タグ）。status=planned の系列は**未収録**（取得元は特定済みだが値を持たない。lookup は found=false）。\n        status=guide の系列は**値を持たない**（取得元の再配布条件により発見層のみ）＝lookup は found=false・reason=guide_only と\n        原典の読み方を返すので、値は利用側で原典から読む。\n        層は公開固定。該当が無ければ count=0（推測で近い系列を返さない）。\n        ",
    "inputSchema": {
     "properties": {
      "dataset": {
@@ -82,6 +82,18 @@
       "title": "Query",
       "type": "string"
      },
+     "sector": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Sector"
+     },
      "size": {
       "anyOf": [
        {
@@ -123,7 +135,7 @@
     "readOnlyHint": true,
     "title": "海外統計の目録（発見層の入口）"
    },
-   "description": "利用できる海外の統計の**目録**（発見層の入口）。「どんなデータがあるか」と聞かれたら**まずこれ**を呼ぶ。\n\n        系列を dataset（統計表の単位）ごとに集約して返す：統計名・調査主体・系列数（値あり／派生／planned）・粒度・\n        提供期間（値ストアの実範囲 min〜max）・単位・基準・分野タグ・代表 series_id・measure 一覧・\n        **license**（再配布・商用利用条件：◎＝出典明示で商用可／○＝可だが要再確認／△＝商用は要相談・要確認）。\n        引数 org（調査主体コード）で絞れる。収録は国際機関・外国政府の統計だけ（日本の公的統計は統計参照DB＝別のコネクタ）。\n        次の一手：気になる dataset を find_statistics(dataset=…) で掘り、series_id を確定して lookup_statistic（region＝国は必須）で値を引く。\n        値は返さない。planned は未収録（取得元は特定済み・値なし）＝lookup は found=false。層は公開固定。\n        ",
+   "description": "利用できる海外の統計の**目録**（発見層の入口）。「どんなデータがあるか」と聞かれたら**まずこれ**を呼ぶ。\n\n        系列を dataset（統計表の単位）ごとに集約して返す：統計名・調査主体・部門（sector）・系列数（値あり／派生／planned）・粒度・\n        提供期間（値ストアの実範囲 min〜max）・地域粒度・単位・基準・分野タグ・代表 series_id・measure 一覧・\n        **license**（再配布・商用利用条件：◎＝出典明示で商用可／○＝可だが条件あり／△＝商用は要相談）。\n        引数 sector（部門＝find_statistics と同じ語彙）／org（調査主体コード）で絞れる。収録は国際機関・外国政府の統計だけ（日本の公的統計は統計参照DB＝別のコネクタ）。\n        次の一手：気になる dataset を find_statistics(dataset=…) で掘り、series_id を確定して lookup_statistic（region＝国は必須）で値を引く。\n        値は返さない。planned は未収録（取得元は特定済み・値なし）＝lookup は found=false。層は公開固定。\n        ",
    "inputSchema": {
     "properties": {
      "org": {
@@ -137,6 +149,18 @@
       ],
       "default": null,
       "title": "Org"
+     },
+     "sector": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Sector"
      }
     },
     "title": "list_datasetsArguments",
@@ -168,7 +192,7 @@
     "readOnlyHint": true,
     "title": "海外の複数系列×期間を一括参照する（参照層・パネル）"
    },
-   "description": "複数の系列を**1 回で**参照する（参照層のパネル版）。lookup_statistic を系列ごとに繰り返すのと同じ値・同じ fail-closed。\n\n        引数：period＝lookup_statistic と同じ（単一 \"2024\" か範囲 \"2009..2024\"）／\n        **region＝国（必須・既定なし・全系列に共通）**：ISO 3166-1 の 3 文字。国どうしを比べるときは国ごとに呼ぶ／\n        series_ids＝系列 ID の一覧、**または** id_pattern＋dims＝find_statistics の families が返す id_pattern に dims の slug を埋めて展開\n        （dims に無い位置は収録済みの全 slug）。両方を指定すれば和集合。\n        上限＝系列 200・値 2,500（超えると found=false reason=range_too_wide と該当数を返す＝黙って切らない。分割して呼ぶ）。\n        返り値：found＝1 系列でも値があれば true／values＝{series_id: {period: value}}（収録がある期のみ＝欠測は補間しない）／\n        cell_flags＝status や kind=projection が付くセルだけ／series＝系列ごとの {title, unit, source, quality}／\n        sources＝出典の共通部分（表ごとに 1 回）／quality_groups・breaks_catalog＝断層の定義／\n        verbose=false＝series を省き units と quality_of だけ返す（値・出典・品質サマリは同じ。大きなパネル向け）／\n        errors＝値を返せなかった系列の {series_id, reason, hint}（他の系列は返す）／quality_summary＝パネル全体の判定。\n        値は公表どおりの文字列（換算・丸め・季調・接続なし）。intlstats は値を保証しない（原典で確認すること）。層は公開固定。\n        ",
+   "description": "複数の系列を**1 回で**参照する（参照層のパネル版）。lookup_statistic を系列ごとに繰り返すのと同じ値・同じ fail-closed。\n\n        引数：period＝lookup_statistic と同じ（単一 \"2024\" か範囲 \"2009..2024\"）／\n        **region＝国（必須・既定なし・全系列に共通）**：国は ISO 3166-1 の 3 文字（系列ごとに使えるコードは region_codes が正）。\n        国どうしを比べるときは国ごとに呼ぶ／\n        series_ids＝系列 ID の一覧、**または** id_pattern＋dims＝find_statistics の families が返す id_pattern に dims の slug を埋めて展開\n        （dims に無い位置は収録済みの全 slug）。両方を指定すれば和集合。\n        上限＝系列 200・値 2,500（超えると found=false reason=range_too_wide と該当数を返す＝黙って切らない。分割して呼ぶ）。\n        返り値：found＝1 系列でも値があれば true／values＝{series_id: {period: value}}（収録がある期のみ＝欠測は補間しない）／\n        cell_flags＝status や kind=projection が付くセルだけ／series＝系列ごとの {title, unit, source, quality}／\n        sources＝出典の共通部分（表ごとに 1 回）／quality_groups・breaks_catalog＝断層の定義／\n        verbose=false＝series を省き units と quality_of だけ返す（値・出典・品質サマリは同じ。大きなパネル向け）／\n        errors＝値を返せなかった系列の {series_id, reason, hint}（他の系列は返す）／quality_summary＝パネル全体の判定。\n        値は公表どおりの文字列（換算・丸め・季調・接続なし）。intlstats は値を保証しない（原典で確認すること）。層は公開固定。\n        ",
    "inputSchema": {
     "properties": {
      "dims": {
@@ -242,7 +266,7 @@
     "readOnlyHint": true,
     "title": "海外の統計値を厳密参照する（参照層）"
    },
-   "description": "国際機関・外国政府の統計の値を**厳密に参照**する（参照層）。\n\n        引数：series_id（find_statistics が返す ID）／period（系列の粒度に厳密一致：暦年 \"2024\"・年度 \"FY2024\"・\n        四半期 \"2024Q1\"・年度四半期 \"FY2024Q1\"・半期 \"FY2024H1\"・月 \"2024-03\"・日 \"2024-03-31\"。\n        **範囲指定も可＝\"開始..終了\"**（例 \"2000..2024\"・両端含む・同一粒度・1 応答 100 値まで）＝時系列を 1 回で引ける）／\n        **region＝国（必須・既定なし）**：ISO 3166-1 の 3 文字（例 USA・DEU・FRA・JPN）。系列が値を持つ国は find_statistics の region_codes。\n        返り値：found=true なら value（公表どおりの文字列・換算なし）・unit・period・region・kind（observation|projection）・\n        vintage・source（統計名・表・アクセサ・URL・取得日・引用1行）・quality（系列に断層があるとき：usable_from・breaks）。\n        範囲指定では values=[{period,value,…}…]（収録がある期のみ＝欠測期は補間せず単に含まれない）・count・source（系列単位）。\n        **該当が無ければ found=false と reason**（unknown_series／period_format／out_of_range／region_not_available／\n        not_published／no_values／derived_see_components／guide_only／range_too_wide＝該当が 100 値超）と\n        hint（正しい表記・提供範囲・提供地域。値は含めない）。\n        近い年・近い国・隣の指標・補間値・派生計算値は返さない（捏造防止）。定義は各機関のもの＝日本の国内統計の値と混ぜない。\n        **intlstats は値を保証しない**（原典で確認すること）。層は公開固定。\n        ",
+   "description": "国際機関・外国政府の統計の値を**厳密に参照**する（参照層）。\n\n        引数：series_id（find_statistics が返す ID）／period（系列の粒度に厳密一致：暦年 \"2024\"・会計年度 \"FY2024\"\n        （**どの月に始まる年度かは国・機関ごと＝系列の notes が正**）・四半期 \"2024Q1\"・会計年度の四半期 \"FY2024Q1\"・\n        半期 \"FY2024H1\"・月 \"2024-03\"・日 \"2024-03-31\"。\n        **範囲指定も可＝\"開始..終了\"**（例 \"2000..2024\"・両端含む・同一粒度・1 応答 100 値まで）＝時系列を 1 回で引ける）／\n        **region＝国（必須・既定なし）**：国は ISO 3166-1 の 3 文字（例 USA・DEU・FRA・JPN）。**その系列で使えるコードは\n        find_statistics が返す region_codes が正**（そこに無いコードは region_not_available）。\n        返り値：found=true なら value（公表どおりの文字列・換算なし）・unit・period・region・kind（observation|projection）・\n        vintage・source（統計名・表・アクセサ・URL・取得日・引用1行）・quality（系列に断層があるとき：usable_from・breaks）。\n        範囲指定では values=[{period,value,…}…]（収録がある期のみ＝欠測期は補間せず単に含まれない）・count・source（系列単位）。\n        **該当が無ければ found=false と reason**（unknown_series／period_format／out_of_range／region_not_available／\n        not_published／no_values／derived_see_components／guide_only／range_too_wide＝該当が 100 値超）と\n        hint（正しい表記・提供範囲・提供地域。値は含めない）。\n        近い年・近い国・隣の指標・補間値・派生計算値は返さない（捏造防止）。定義は各機関のもの＝日本の国内統計の値と混ぜない。\n        **intlstats は値を保証しない**（原典で確認すること）。層は公開固定。\n        ",
    "inputSchema": {
     "properties": {
      "period": {

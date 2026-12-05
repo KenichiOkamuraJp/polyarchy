@@ -629,17 +629,31 @@ def test_ops_dashboard_memory_and_fuelsync():
 
 def test_ops_dashboard_optional_services_only_when_enabled():
     """opt-in のサービス（海外統計DB）は、有効にした箱だけダッシュボードに出る＝無効の箱で「inactive」「応答なし」と出さない。
-    ユニット・メモリの行・healthz の宛先・収録の規模の 4 か所が同じ判定（env の ENABLE_INTLSTATS_APP）で揃う。"""
+    ユニット・メモリの行・healthz の宛先・収録の規模・取得元の更新検知（鮮度確認の結果）の 5 か所が同じ判定（env の
+    ENABLE_INTLSTATS_APP）で揃う。鮮度確認の結果は、日次の更新チェックが有効な箱でだけ書き、ダッシュボードと週次レポートが
+    同じファイルを読む（書く先と読む先の食い違いは、欄が黙って「結果が無い」のままになる）。"""
     import os
+    import re
     import tempfile
     from pathlib import Path
     from polyarchy_common import ops_dashboard as od, usage_report as ur
 
-    saved_env, saved_path = os.environ.get("ENABLE_INTLSTATS_APP"), od.INTL_SERIES_PATH
+    root = Path(__file__).resolve().parents[2]
+    upd = (root / "deploy/bootstrap/update_check.sh").read_text(encoding="utf-8")
+    m = re.search(r'^if \[\[ "\$\{ENABLE_INTLSTATS_APP:-false\}" == "true" \]\]; then\n(.*?)^fi\n', upd, re.M | re.S)
+    assert m and upd.count("intlstats.ops.freshness") == 1 and "-m intlstats.ops.freshness --json > " in m.group(1), \
+        "更新チェックが海外統計DB の鮮度確認を、有効な箱の枝の外で呼んでいる（か、呼んでいない）"
+    out = re.search(r"-m intlstats\.ops\.freshness --json > ([\w/.]+)", m.group(1)).group(1)
+    assert root / out == ur.INTL_FRESHNESS_RUN and od.INTL_FRESHNESS_RUN is ur.INTL_FRESHNESS_RUN, (out, ur.INTL_FRESHNESS_RUN)
+    assert f"mkdir -p {Path(out).parent}" in m.group(1), "書く先のフォルダを作っていない（cache/ は tar にも S3 にも無い）"
+
+    saved_env, saved_path, saved_run = os.environ.get("ENABLE_INTLSTATS_APP"), od.INTL_SERIES_PATH, (od.INTL_FRESHNESS_RUN, ur.INTL_FRESHNESS_RUN)
     try:
         os.environ.pop("ENABLE_INTLSTATS_APP", None)
         assert "polyarchy-intlstats" not in od.optional_units() and ur.HEALTHZ_INTLSTATS not in ur.healthz_targets()
         assert "intlstats_series" not in od.data_scale() and "intlstats 収録" not in od.render("2026-12-05T12:00:00+09:00", "test")
+        assert "intlstats 取得元の更新検知" not in od.render("2026-12-05T12:00:00+09:00", "test")
+        assert "intlstats freshness" not in ur.render_html([], {}, [], "2026-12-05T12:00:00+09:00")
         os.environ["ENABLE_INTLSTATS_APP"] = "true"
         assert "polyarchy-intlstats" in od.optional_units() and ur.HEALTHZ_INTLSTATS in ur.healthz_targets()
         d = Path(tempfile.mkdtemp())
@@ -647,8 +661,25 @@ def test_ops_dashboard_optional_services_only_when_enabled():
         od.INTL_SERIES_PATH.write_text('# 生成物\n# shared-sha256: x\n{"series_id": "a"}\n\n{"series_id": "b"}\n', encoding="utf-8")
         assert od.data_scale()["intlstats_series"] == 2          # 先頭の「#」の行と空行は系列ではない
         assert "<tr><th>intlstats 収録</th><td>2 系列</td></tr>" in od.render("2026-12-05T12:00:00+09:00", "test")
+        # 鮮度確認の結果：まだ無い → 「まだ結果が無い」／ある → 変化・取込待ち・確認できなかった dataset が出る
+        od.INTL_FRESHNESS_RUN = ur.INTL_FRESHNESS_RUN = d / "freshness_last_run.json"
+        assert "intlstats 取得元の更新検知</b>：まだ結果が無い" in od.render("2026-12-05T12:00:00+09:00", "test")
+        assert "intlstats freshness：結果なし" in ur.render_html([], {}, [], "2026-12-05T12:00:00+09:00")
+        row = {"org": "x", "series": 1, "type": "t", "signal": "", "note": "", "stored_last": "", "ingested_at": ""}
+        od.INTL_FRESHNESS_RUN.write_text(json.dumps({"checked_at": "2026-12-05T21:10:00+00:00", "rows": [
+            {**row, "dataset": "weo", "changed": True, "status": "ok", "pending_since": "2026-12-01"},
+            {**row, "dataset": "stan", "changed": None, "status": "error", "pending_since": None},
+            {**row, "dataset": "us", "changed": False, "status": "ok", "pending_since": None}]}), encoding="utf-8")
+        si = od.stats_changed_summary(od.INTL_FRESHNESS_RUN)
+        assert (si["n"], si["changed"], si["pending"], si["oldest"], si["errors"]) == (3, 1, 1, "2026-12-01", ["stan"]), si
+        page = od.render("2026-12-05T12:00:00+09:00", "test")
+        assert "<b>変化 1 件</b>／3 確認（weo）" in page and "<b>取込待ち 1 件</b>・最古 2026-12-01 に検知（weo）" in page, page[-3000:]
+        assert "最終確認 2026-12-06T06:10:00+09:00／確認できず：stan" in page                # 時刻は JST に直して出す
+        assert "intlstats freshness：3 dataset・最終確認 2026-12-05T21:10:00+00:00" in ur.render_html([], {}, [], "2026-12-05T12:00:00+09:00")
+        assert od.stats_changed_summary()["n"] >= 0 if od.FRESHNESS_RUN_PATH.exists() else od.stats_changed_summary() == {}
     finally:
         od.INTL_SERIES_PATH = saved_path
+        od.INTL_FRESHNESS_RUN, ur.INTL_FRESHNESS_RUN = saved_run
         if saved_env is None:
             os.environ.pop("ENABLE_INTLSTATS_APP", None)
         else:
@@ -2966,7 +2997,7 @@ def test_box_entrypoints_import_from_box_lock():
         text = "\n".join(ln for ln in f.read_text(encoding="utf-8").splitlines() if not ln.lstrip().startswith("#"))
         entries |= set(re.findall(r"-m ((?:%s)(?:\.\w+)+)" % "|".join(sorted(tops)), text))
         scripts |= set(re.findall(r"\$REPO_DIR/(deploy/[\w/]+\.py)", text))
-    for must in ("recommendations.ingest.check_new", "stats.ops.freshness", "recommendations.serving.mcp_server",
+    for must in ("recommendations.ingest.check_new", "stats.ops.freshness", "intlstats.ops.freshness", "recommendations.serving.mcp_server",
                  "stats.serving.mcp_server", "companies.serving.mcp_server", "deliberations.serving.mcp_server",
                  "intlstats.serving.mcp_server"):
         assert must in entries, f"入口の読み取りが壊れている（{must} が無い）"
@@ -3432,7 +3463,8 @@ def test_entrypoints_refuse_help_before_work():
     審議会DB の qdrant_ingest は引数を sys.argv から拾うだけで、使い方を見るつもりの --help で配布用のコレクションの
     作り直しが始まった（知らない引数＝既定の動作）。→ 対象＝各サービスの ingest/・ops/ で __main__ を持つモジュール
     （足せば自動で対象）と BM25 の構築・捕捉ログの削除。評価（eval/）は読むだけ＝対象外。
-    引数の解釈（ArgumentParser・stats の run_cli）が無い入口は流さずに落とす（流すと処理が始まる）。あるものは 1 つの
+    引数の解釈（ArgumentParser・取込の run_cli・鮮度確認の枠の main＝後の 2 つは共有ライブラリ polyarchy_values が引数を解釈する）が
+    無い入口は流さずに落とす（流すと処理が始まる）。あるものは 1 つの
     子プロセスで --help（0・使い方）と知らない引数（2・使い方）を渡す。万一処理に進んでも届かない先（Qdrant・捕捉ログ）にしておく。"""
     import re
     import subprocess
@@ -3444,7 +3476,7 @@ def test_entrypoints_refuse_help_before_work():
     files += [root / "recommendations/core/qdrant_bm25.py", root / "deploy/scripts/prune_query_log.py"]
     assert len(files) >= 40, len(files)
     no_parser = [str(f.relative_to(root)) for f in files
-                 if not re.search(r"ArgumentParser\(|run_cli\(", f.read_text(encoding="utf-8"))]
+                 if not re.search(r"ArgumentParser\(|run_cli\(|_frame\.main\(", f.read_text(encoding="utf-8"))]
     assert not no_parser, f"引数を解釈しない入口（--help で処理が始まる）: {no_parser}"
     child = (
         "import contextlib, io, json, runpy, sys\n"

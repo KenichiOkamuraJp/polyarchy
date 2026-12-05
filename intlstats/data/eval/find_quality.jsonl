@@ -1,0 +1,28 @@
+{"id": "inflation", "query": "インフレ率", "limit": 20, "targets": ["imf.weo.inflation.a.cty"], "status": "pass", "note": "", "added": "2026-08-29", "source": "lexicon"}
+{"id": "enterprises-count", "query": "企業数", "limit": 20, "targets": ["oecd.sdbs.enterprises.bizecon_exfin-allsize.a.cty"], "status": "pass", "note": "", "added": "2026-08-29", "source": "lexicon"}
+{"id": "fertility", "query": "合計特殊出生率", "limit": 20, "targets": ["wb.wdi.fertility_rate.a.cty"], "status": "pass", "note": "国内統計は未収録＝世銀（intl）が正", "added": "2026-08-29", "source": "lexicon"}
+{"id": "gdp-percap", "query": "一人当たりGDP", "limit": 20, "targets": ["imf.weo.gdp_per_capita_usd.a.cty"], "status": "pass", "note": "", "added": "2026-08-29", "source": "usage"}
+{"id": "gdp-percap-ppp", "query": "一人当たりGDP 購買力平価", "limit": 20, "targets": ["imf.weo.gdp_per_capita_ppp.a.cty"], "status": "pass", "note": "", "added": "2026-08-29", "source": "lexicon"}
+{"id": "gov-debt", "query": "政府債務残高 対GDP比", "limit": 20, "targets": ["imf.weo.gov_debt_gdp.a.cty"], "status": "pass", "note": "2026-08-29 別名整備（DISCOVERY_ALIASES）・旧基準降格で pass 昇格", "added": "2026-08-29", "source": "inventory"}
+{"id": "avg-wage", "query": "平均賃金 国際比較", "limit": 20, "targets": ["oecd.earnings.avg_wage_usd_ppp_const.a.cty"], "status": "pass", "note": "2026-08-29 別名整備（DISCOVERY_ALIASES）・旧基準降格で pass 昇格", "added": "2026-08-29", "source": "usage"}
+{"id": "growth-accounting", "query": "成長会計", "limit": 20, "targets": ["oecd.pdb.gva_growth_contrib_mfp.a.cty"], "status": "pass", "note": "", "added": "2026-08-29", "source": "usage"}
+{"id": "mfp", "query": "MFP", "limit": 20, "targets": ["oecd.pdb.mfp_growth.a.cty"], "status": "pass", "note": "", "added": "2026-08-29", "source": "lexicon"}
+{"id": "stan-va", "query": "業種別 付加価値 国際比較", "limit": 20, "targets": ["oecd.stan.value_added.total_activities.a.cty"], "status": "pass", "note": "2026-08-29 別名整備（DISCOVERY_ALIASES）・旧基準降格で pass 昇格", "added": "2026-08-29", "source": "lexicon"}
+{"id": "productivity", "query": "労働生産性", "limit": 20, "targets": ["oecd.pdb.labour_productivity_level.a.cty"], "status": "pass", "note": "", "added": "2026-08-29", "source": "usage"}
+{"id": "gdp-usd", "query": "ドル建てGDP", "limit": 20, "targets": ["imf.weo.gdp_nominal_usd.a.cty"], "status": "pass", "note": "俗称（米ドル表示）の定点／2026-08-29 別名バッチ2で pass 昇格", "added": "2026-08-29", "source": "lexicon"}
+{"id": "growth-intl", "query": "経済成長率 国際比較", "limit": 20, "targets": ["imf.weo.gdp_real_growth.a.cty"], "status": "pass", "note": "2026-08-29 別名バッチ2で pass 昇格", "added": "2026-08-29", "source": "usage"}
+{"id": "unemp-intl", "query": "失業率 国際比較", "limit": 20, "targets": ["imf.weo.unemployment_rate.a.cty"], "status": "pass", "note": "", "added": "2026-08-29", "source": "lexicon"}
+{"id": "ca-gdp", "query": "経常収支 対GDP比", "limit": 20, "targets": ["imf.weo.current_account_gdp.a.cty"], "status": "pass", "note": "", "added": "2026-08-29", "source": "lexicon"}
+{"id": "fiscal-balance", "query": "財政収支", "limit": 20, "targets": ["imf.weo.gov_balance_gdp.a.cty"], "status": "pass", "note": "", "added": "2026-08-29", "source": "lexicon"}
+{"id": "gdp-ppp-intl", "query": "購買力平価 GDP", "limit": 20, "targets": ["imf.weo.gdp_ppp.a.cty"], "status": "pass", "note": "", "added": "2026-08-29", "source": "lexicon"}
+{"id": "market-cap", "query": "株式時価総額 対GDP比", "limit": 20, "targets": ["wb.wdi.market_cap_gdp.a.cty"], "status": "pass", "note": "", "added": "2026-08-29", "source": "lexicon"}
+{"id": "capital-deepening", "query": "資本装備率 寄与", "limit": 20, "targets": ["oecd.pdb.lp_growth_contrib_capital_deepening.a.cty"], "status": "pass", "note": "俗称（資本深化）の定点／2026-08-29 別名バッチ2で pass 昇格", "added": "2026-08-29", "source": "lexicon"}
+{"id": "hours-intl", "query": "労働時間 国際比較", "limit": 20, "targets": ["oecd.pdb.hours_per_worker.a.cty"], "status": "pass", "note": "", "added": "2026-08-29", "source": "lexicon"}
+{"id": "size-va-intl", "query": "従業者規模別 付加価値", "limit": 20, "targets": ["oecd.sdbs.value_added_basic_prices.bizecon_exfin-allsize.a.cty"], "status": "pass", "note": "2026-08-29 別名バッチ2で pass 昇格", "added": "2026-08-29", "source": "lexicon"}
+{"id": "mfg-va-intl", "query": "製造業 付加価値 国際比較", "limit": 20, "targets": ["oecd.stan.value_added.mfg.a.cty"], "status": "pass", "note": "", "added": "2026-08-29", "source": "lexicon"}
+{"id": "employment-intl", "query": "業種別 雇用 国際比較", "limit": 20, "targets": ["oecd.stan.employment.total_activities.a.cty"], "status": "pass", "note": "2026-08-29 別名バッチ2で pass 昇格", "added": "2026-08-29", "source": "lexicon"}
+{"id": "us-cpi", "query": "米国 CPI", "limit": 20, "targets": ["bls.us.cpi_u.m.cty"], "status": "pass", "note": "第10弾 第2便（BLS API v1）／2026-08-29 第10弾 第2便で pass 昇格", "added": "2026-08-29", "source": "usage"}
+{"id": "us-unemployment", "query": "米国 失業率", "limit": 20, "targets": ["bls.us.unemployment_rate.m.cty"], "status": "pass", "note": "第10弾 第2便＝月次（WEO 年平均とは別系列）／2026-08-29 第10弾 第2便で pass 昇格", "added": "2026-08-29", "source": "usage"}
+{"id": "hicp", "query": "HICP", "limit": 20, "targets": ["eurostat.eu.hicp_yoy.m.cty"], "status": "pass", "note": "第10弾 第2便（Eurostat・提供 2025-12 まで＝実測）／2026-08-29 第10弾 第2便で pass 昇格", "added": "2026-08-29", "source": "lexicon"}
+{"id": "eu-unemployment", "query": "欧州 失業率", "limit": 20, "targets": ["eurostat.eu.unemployment_rate.m.cty"], "status": "pass", "note": "第10弾 第2便（独仏伊西・月次）／2026-08-29 第10弾 第2便で pass 昇格", "added": "2026-08-29", "source": "lexicon"}
+{"id": "g12-net-debt-intl", "query": "政府 純債務 国際比較", "limit": 20, "targets": ["imf.fm.gov_net_debt_gdp.a.cty"], "status": "pass", "note": "第12弾第1便 IMF Fiscal Monitor", "added": "2026-10-02", "source": "usage"}

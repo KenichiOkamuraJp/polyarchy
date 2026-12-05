@@ -1,6 +1,6 @@
 #!/bin/bash
 # 更新チェック（毎日・polyarchy-updatecheck.timer から。手動キック＝SSM ドキュメント polyarchy-<env>-check-updates）。
-# 内容＝①stats freshness（取得元の Last-Modified/ETag 変化検知・--json を保存）②提言の新着チェック
+# 内容＝①stats freshness（取得元の Last-Modified/ETag 変化検知・--json を保存）・有効な箱では intlstats freshness も ②提言の新着チェック
 # （目次走査・catalog 未収録を数える＝ダウンロードなし）③ダッシュボード再生成（結果を即時反映）。
 # ★チェックのみ＝取込は実行しない（品質ゲートを通す RUNBOOK §5 が唯一の取込経路）。
 set -euo pipefail
@@ -20,6 +20,15 @@ echo "[update-check] ① stats freshness"
 set +e; "$PY" -m stats.ops.freshness --json > stats/data/cache/freshness_last_run.json; RC=$?; set -e
 case "$RC" in 0) echo "[update-check] freshness: 変化なし";; 1) echo "[update-check] freshness: 更新あり（ダッシュボード③参照）";;
   *) echo "[update-check] ⚠ freshness 取得失敗 rc=${RC}（best-effort・続行）" >&2;; esac
+# intlstats（海外統計DB）の取得元の確認＝有効な箱だけ（無効な箱には何も作らない）。終了コードの意味は上と同じ。
+# cache/ は tar にも S3 にも無い＝ここで作る（このスクリプトは polyarchy で動く・intlstats/data は bootstrap が polyarchy に渡してある）。
+if [[ "${ENABLE_INTLSTATS_APP:-false}" == "true" ]]; then
+  echo "[update-check] ①b intlstats freshness"
+  mkdir -p intlstats/data/cache
+  set +e; "$PY" -m intlstats.ops.freshness --json > intlstats/data/cache/freshness_last_run.json; RC=$?; set -e
+  case "$RC" in 0) echo "[update-check] intlstats freshness: 変化なし";; 1) echo "[update-check] intlstats freshness: 更新あり（ダッシュボード③参照）";;
+    *) echo "[update-check] ⚠ intlstats freshness 取得失敗 rc=${RC}（best-effort・続行）" >&2;; esac
+fi
 echo "[update-check] ② 提言の新着チェック"
 "$PY" -m recommendations.ingest.check_new \
   || echo "[update-check] ⚠ check_new 失敗（best-effort・続行）" >&2

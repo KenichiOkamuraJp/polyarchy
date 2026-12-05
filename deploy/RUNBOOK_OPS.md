@@ -238,7 +238,7 @@ curl -sI https://recommendations.<domain>/healthz | head -1   # staging は reco
 
 **封じ込め（2026-10-19・B46 (a)）**＝上の qdrant・polyarchy-mcp・polyarchy-stats・polyarchy-companies・qdrant-deliberations・polyarchy-deliberations は、コード・Python 環境・設定・モデルを読むだけで、書けるのは unit の `ReadWritePaths`（捕捉ログのフォルダ・Qdrant の索引と写し）だけ（`ProtectSystem=strict`・`NoNewPrivileges`・`PrivateTmp`＝/tmp はユニット専用・`ProtectHome`）。症状と見分け＝unit が起動しない（`journalctl -u <unit>` に `Read-only file system`・`Failed to set up mount namespacing`＝`ReadWritePaths` のフォルダが無い）・捕捉ログが増えない（`クエリ捕捉に失敗`）。自動適用の切り戻しは unit も旧版に戻す（`apply_data_update.sh` の `units_restore`）。箱で unit を手で書き換えない＝直すのはリポジトリの `deploy/systemd/`。
 
-**更新チェックの出力を読む（2026-10-30・B48）**＝`polyarchy-updatecheck` の出力は journal だけ（CW Logs へは送らない）。①stats freshness・②提言の新着チェックの失敗は best-effort で続行する＝unit は失敗にならず unit-failed も鳴らない。見るところ＝ダッシュボードの「提言の新着チェック」の「チェック失敗：」（目次の取得の import が落ちたときは全団体が並ぶ・目次が 0 件の団体も並ぶ＝サイトのメンテナンスなら開け直されると消える。閉じたまま数日続くこともある＝それだけでは改装と見なさない。開け直されたのに 0 件なら改装を疑い、ページの冒頭を添えて collect の解析を見直す）と「最終チェック」の時刻（毎日 06:10 JST より古ければ止まっている）。中身を読むなら SSM ドキュメント `check-updates`（この実行の分を全部出す）か、読み取りだけの Run Command で `TZ=Asia/Tokyo journalctl -u polyarchy-updatecheck --since "<時刻> UTC" --no-pager`。★箱の時計は UTC＝`--since` に JST の時刻をそのまま書くと 9 時間先の意味になり `-- No entries --` が返る（`UTC` を付けるか UTC で書く・`TZ=Asia/Tokyo` は表示を JST にするだけ）。★`-n 20` などの末尾だけでは冒頭の警告（`⚠ ESTAT_APP_ID なし`・`⚠ CRAWLER_CONTACT なし`）が入らない＝「出ていない」と読まない。
+**更新チェックの出力を読む（2026-10-30・B48）**＝`polyarchy-updatecheck` の出力は journal だけ（CW Logs へは送らない）。①stats freshness・②提言の新着チェックの失敗は best-effort で続行する＝unit は失敗にならず unit-failed も鳴らない。見るところ＝ダッシュボードの「提言の新着チェック」の「チェック失敗：」（目次の取得の import が落ちたときは全団体が並ぶ・目次が 0 件の団体も並ぶ＝サイトのメンテナンスなら開け直されると消える。閉じたまま数日続くこともある＝それだけでは改装と見なさない。開け直されたのに 0 件なら改装を疑い、ページの冒頭を添えて collect の解析を見直す）と「最終チェック」の時刻（毎日 06:10 JST より古ければ止まっている）。中身を読むなら SSM ドキュメント `check-updates`（この実行の分を全部出す）か、読み取りだけの Run Command で `TZ=Asia/Tokyo journalctl -u polyarchy-updatecheck --since "<時刻> UTC" --no-pager`。★箱の時計は UTC＝`--since` に JST の時刻をそのまま書くと 9 時間先の意味になり `-- No entries --` が返る（`UTC` を付けるか UTC で書く・`TZ=Asia/Tokyo` は表示を JST にするだけ）。★`-n 20` などの末尾だけでは冒頭の警告（`⚠ ESTAT_APP_ID なし`・`⚠ CRAWLER_CONTACT なし`）が入らない＝「出ていない」と読まない。海外統計DB を有効にした箱では、同じ更新チェックが海外統計DB の取得元の確認（`intlstats.ops.freshness`）も流す（best-effort・結果はダッシュボードの「intlstats 取得元の更新検知」と「最終確認」の時刻・週次レポートの「intlstats freshness」の行）。
 
 ## 3. データ復元（S3 が原本）
 
@@ -405,10 +405,13 @@ bash deploy/scripts/release.sh staging                     # 配る前の確認�
 
 配線はコードに入っている（`ENABLE_INTLSTATS_APP` の opt-in・既定 false）。手順は上の companies と同じ型で、名前を置き換える（`companies`→`intlstats`・ポート :8767→:8769・SSM `intlstats_http_path`／`auth_aud_intlstats`・env `ENABLE_INTLSTATS_APP`／`TUNNEL_HOST_INTLSTATS`／`AUTH_AUD_INTLSTATS`）。違うところだけ：
 
-- **有効にするのは、系列と値が入ってから**：配線を入れた時点の登録簿は空＝フラグを立てた配布は `release.sh` が「登録簿か値が空」で止める（何も配らない）。系列を統計参照DB から移す変更と同じ配布で立てる（[海外統計DB の開発計画](../docs/海外統計DB_開発計画.md) §9.2）。
+- **有効にするのは、系列と値が入ってから**：登録簿か値が空のままフラグを立てた配布は `release.sh` が止める（何も配らない）。系列・値・取込を入れたコード（[海外統計DB の開発計画](../docs/海外統計DB_開発計画.md) §10.11）の配布で立てる。統計参照DB から同じ系列を外すのは、その後の別の配布（同 §10）。
 - **配布は 2 回に分ける**（deliberations と同じ理由）：フラグを false のまま配線入りのコードを 1 回配布 → ダッシュボードで版一致を確認 → フラグを立てて 2 回目。1 回目の後に見ること＝既存のサービスが不変・`polyarchy-intlstats` の unit が箱に無い。
 - **terraform（手順 5）は 2 回目の `release.sh` の直前**（ロググループを先に作る・health-intlstats の ALARM は 2 回目の適用までの間だけ）。フラグが false のままでも、箱ロールの `data/intlstats/query_log/*` の書込先と S3 のライフサイクル `intlstats-query-log-retention-30d` は差分に出る＝想定内。
 - **データ**：S3 `data/intlstats/`（登録簿と値）。配布用のクローンの `intlstats/data/values/` に値があること（統計参照DB の値と同じく、開発用で取り込んだら置き場を写してから release）。モデル・Qdrant は要らない。
+  - 最初の値は、統計参照DB の値のファイルのうち海外の系列の分を**そのまま写す**（取り直さない＝中身が 1 バイトも変わらないこと。対象は `intlstats/data/registry/series.jsonl` の系列 ID と同じ名前の `stats/data/values/<系列 ID>.jsonl`）。
+  - ゲートの `intlstats.eval.test_core` は、統計参照DB の値のファイル（`stats/data/values/` の国民経済計算・経済活動別）もデータとして読む＝配布用のクローンに統計参照DB の値があること（無いと `release.sh` が止まる）。
+- **海外の系列の定型更新は、統計参照DB から同じ系列を外す配布が済むまで、どちらのサービスでも流さない**（片方だけ新しい値になり、同じ系列 ID の答えが 2 つのサービスで食い違う）。外した後の入口は `python -m intlstats.ops.refresh`（型は §2 の統計参照DB の定型更新と同じ＝鮮度確認 → 再取込 → ゲート → 人が差分を確かめてコミット → `release.sh`）。
 - **箱のメモリ**：統計参照DB と同じ作り＝同程度の見込み（実測は有効にした配布の後にダッシュボード①で）。
 - **guard**＝`RL_HOSTS` に既存の全ホストと `intlstats.<domain>` を並べる。
 - **公開ページ**＝原稿は系列を移す段で書く（`deploy/pages/` に置いたファイルは次の Pages の更新でそのまま公開される＝サービスが立つ前に置かない）。接続確認の後に Pages へ。

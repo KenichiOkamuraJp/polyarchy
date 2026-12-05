@@ -1,7 +1,7 @@
 """
 intlstats MCP スモークテスト（実プロトコル越し・クレジット0）。
 
-固定する契約（登録簿が空でも、系列が入った後でも成り立つもの＝箱の自動適用もこれを回す）：
+固定する契約（箱の自動適用もこれを回す）：
 1. 公開ツールが [list_datasets, find_statistics, lookup_statistic, lookup_panel, list_sources] であり、どれにも layer 引数が無い・
    全ツールに title と読み取り専用の注釈
 2. **国（region）は必須**＝lookup_statistic・lookup_panel の引数に既定値が無く、省いた呼び出しは受け付けない（値を返さない）。
@@ -10,8 +10,11 @@ intlstats MCP スモークテスト（実プロトコル越し・クレジット
 4. 発見層は該当なしで count=0・目録と調査主体の一覧は登録簿の中身と同じ数
 5. stdout がプロトコル以外で汚れていない（stdio 越しに JSON-RPC が壊れず往復できること自体が証明）
 6. 捕捉ログ（INTLSTATS_QUERY_LOG）に fail-closed の記録が残る
+7. 収録した系列で（2026-12-05〜）：代表の系列の値が値ストアと同じ文字列で返り、出典と再配布条件が付く・持っていない国と
+   2 文字の国コードには値を返さない（近い国に読み替えない）・検索語で系列に届く・部門の絞り込みが効く・目録が値を含まない。
+   **登録簿か代表の系列の値が空なら FAIL**（空のまま有効にした箱を通さない）
 
-系列ごとの値の確認（どの系列で何を確かめるか）は `exact_match`・`find_quality` と、系列を移す段でここに足す問が持つ。
+系列ごとの値の確認（原典との完全一致）は `exact_match`、発見層の到達は `find_quality` が持つ。
 
 実行（リポジトリ root）：  python -m intlstats.eval.mcp_smoke
 """
@@ -23,7 +26,12 @@ from mcp.client.stdio import stdio_client
 from polyarchy_values import evalkit
 
 from intlstats.core.registry import default_registry
+from intlstats.core.values import ValueStore
 from intlstats.eval._client import payload as _payload, server_params
+
+PROBE = "imf.weo.gdp_real_growth.a.cty"     # 代表の系列（/healthz と同じ）
+PROBE_REGION = "JPN"
+ABSENT_REGION = "PRK"                       # 代表の系列が持っていない国（持っていれば下の検査が落ちて気づく）
 
 
 async def main() -> int:
@@ -75,6 +83,40 @@ async def main() -> int:
             r = _payload(await session.call_tool("list_sources", {}))
             print(f"[4c] list_sources: {len(r.get('sources') or [])} org（登録簿 {n_orgs}）")
             ok &= isinstance(r.get("sources"), list) and len(r["sources"]) == n_orgs
+
+            # [7] 収録した系列で：値は値ストアと同じ文字列・出典つき。持っていない国・2 文字のコードには値を返さない
+            store = ValueStore()
+            ends = store.period_bounds(PROBE, PROBE_REGION) if PROBE in reg.series else None
+            print(f"[7] 代表の系列 {PROBE}: 登録={PROBE in reg.series} 収録期間（{PROBE_REGION}）={ends}")
+            ok &= ends is not None
+            if ends:
+                want = store.lookup(PROBE, ends[0], PROBE_REGION)
+                r = _payload(await session.call_tool("lookup_statistic", {"series_id": PROBE, "period": ends[0], "region": PROBE_REGION}))
+                print(f"[7a] {ends[0]}／{PROBE_REGION}: found={r.get('found')} value={r.get('value')}（値ストア {want.value}）"
+                      f" license={((r.get('source') or {}).get('license') or {}).get('grade')}")
+                ok &= (r.get("found") is True and r.get("value") == want.value and r.get("region") == PROBE_REGION
+                       and bool((r.get("source") or {}).get("citation")) and bool((r.get("source") or {}).get("license")))
+                for region, label in ((ABSENT_REGION, "持っていない国"), (PROBE_REGION[:2], "2 文字のコード")):
+                    r = _payload(await session.call_tool("lookup_statistic", {"series_id": PROBE, "period": ends[0], "region": region}))
+                    print(f"[7b] {label}（{region}）: found={r.get('found')} reason={r.get('reason')}")
+                    ok &= r.get("found") is False and r.get("reason") == "region_not_available" and "value" not in r
+                r = _payload(await session.call_tool("lookup_panel", {"period": f"{ends[0]}..{ends[0]}", "region": PROBE_REGION,
+                                                                      "series_ids": [PROBE, "nonexistent.series.x.a.cty"]}))
+                print(f"[7c] パネル: found={r.get('found')} 値のある系列={sorted(r.get('values') or {})} errors={[x.get('reason') for x in r.get('errors') or []]}")
+                ok &= (r.get("found") is True and (r.get("values") or {}).get(PROBE) == {ends[0]: want.value}
+                       and [x.get("reason") for x in r.get("errors") or []] == ["unknown_series"])
+            s0 = reg.series.get(PROBE)
+            if s0 is not None:
+                r = _payload(await session.call_tool("find_statistics", {"query": s0.title}))
+                hit = [x for x in r.get("series") or [] if x.get("series_id") == PROBE]
+                print(f"[7d] 発見層（{s0.title}）: count={r.get('count')} 代表の系列に到達={bool(hit)}")
+                ok &= bool(hit) and bool(hit[0].get("region_codes")) and hit[0].get("has_values") is True and "scope" not in hit[0]
+                r = _payload(await session.call_tool("find_statistics", {"sector": s0.sector, "limit": 50}))
+                rows7 = r.get("series") or []
+                print(f"[7e] 部門で絞る（{s0.sector}）: count={r.get('count')}・全行がその部門={all(x.get('sector') == s0.sector for x in rows7)}")
+                ok &= bool(rows7) and all(x.get("sector") == s0.sector for x in rows7)
+                r = _payload(await session.call_tool("find_statistics", {"sector": "存在しない部門"}))
+                ok &= r.get("count") == 0 and s0.sector in (r.get("hint") or "")
 
     rows = evalkit.read_capture(tmp_log)
     print(f"[6] 捕捉ログ: {len(rows)} 行（found=false の記録: {sum(1 for x in rows if x.get('found') is False)}）")

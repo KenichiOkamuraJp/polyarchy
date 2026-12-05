@@ -15,21 +15,22 @@ freshness＝取得元に新しいデータが出たかの**存否確認**（読�
   今の比較がそのまま pending（2026-10-06・運用側からの依頼）。系列が全部 status=guide の dataset（値を持たない）は、再取込する
   ものが無いので pending に数えない（2026-12-03）＝changed の日に「案内の見直し」の注記を添えて出すだけ。
 
+枠（状態ファイルの読み書き・取込待ちの持ち越し・行の形・表示と終了コード）の実体は共有ライブラリ `polyarchy_values.freshness`
+（2026-12-05・ほかのコーパスの鮮度確認も同じ枠を使う）。本モジュールが持つのは**取得元ごとの探り方**（build_probes・run_probe）。
+
 実行（リポジトリ root・月次目安）：
     python -m stats.ops.freshness            # 日本語サマリ（--json で機械可読）
     python -m stats.ops.freshness --only 消費者物価指数
 終了コード：0=変化なし／1=更新あり（取込待ちを含む）／2=probe 失敗あり（更新ありが混在すれば 1 を優先）。
 次の一手＝差分更新（設計 §4b）：該当 `python -m stats.ingest.<module> --all` → ゲート 3 本 → コミット。
 """
-import argparse
-import json
-import sys
 import urllib.request
 from collections import defaultdict
 from datetime import datetime
 from typing import Optional
 
 from polyarchy_common.logsetup import configure_quiet_logging, get_logger
+from polyarchy_values import freshness as _frame
 
 from stats.core.paths import CACHE_DIR
 from stats.core.registry import Registry, default_registry
@@ -50,10 +51,7 @@ EXCLUDED_TYPES = {
 }
 
 
-def _fail(row: dict, note: str, status: str = "error") -> None:
-    """probe の失敗を行に刻む（status で数える＝note の文言は表示用）。"""
-    row["note"] = note
-    row["status"] = status
+_fail = _frame.fail   # probe の失敗を行に刻む（status で数える＝note の文言は表示用）
 
 
 def mitoshi_changed(doc: str, held, info: dict) -> bool:
@@ -62,54 +60,21 @@ def mitoshi_changed(doc: str, held, info: dict) -> bool:
     return not any(str(e).startswith(info[doc]["edition"]) for e in held)
 
 
-def carry_pending(since, changed, ingested_at: str, today: str, stateless: bool = False, guide_only: bool = False):
-    """取込待ちの開始日を返す（無ければ None）。since＝前回までの開始日・ingested_at＝その dataset の値の retrieved_at の最大。
-    検知の日以降に取り込まれていれば消す（同じ日の取込も取り込み済みとみなす）。guide_only＝値を持たない dataset（取り込むものが無い）。"""
-    if guide_only:
-        return None
-    if stateless and changed is not None:  # probe 失敗（None）の日は前回の状態を持ち越す
-        since = (since or today) if changed else None
-    elif changed:
-        since = since or today
-    if since and ingested_at and ingested_at[:10] >= since:
-        return None
-    return since
+carry_pending = _frame.carry_pending   # 取込待ちの開始日（無ければ None）＝枠は共有ライブラリ
 
 
 # ── 低レベル probe ──────────────────────────────────────────────────────────
 
 def head(url: str) -> dict:
     """HEAD（不可なら Range 付き GET）で Last-Modified/ETag を取る。失敗は {'error': ...}。"""
-    for method, rng in (("HEAD", None), ("GET", "bytes=0-0")):
-        try:
-            req = urllib.request.Request(url, method=method, headers={"User-Agent": UA, **({"Range": rng} if rng else {})})
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-                return {"last_modified": r.headers.get("Last-Modified", ""), "etag": r.headers.get("ETag", ""),
-                        "content_length": r.headers.get("Content-Length", "") if method == "HEAD" else "",
-                        "status": r.status}
-        except Exception as e:  # noqa: BLE001
-            err = str(e)
-    return {"error": err}
+    return _frame.head(url, ua=UA, timeout=TIMEOUT)
 
 
-def _jst_date(http_date: str) -> str:
-    """Last-Modified（HTTP 日付）→ JST の日付（値の retrieved_at と同じ物差し）。読めなければ空。"""
-    from email.utils import parsedate_to_datetime
-    from zoneinfo import ZoneInfo
-    try:
-        return parsedate_to_datetime(http_date).astimezone(ZoneInfo("Asia/Tokyo")).date().isoformat()
-    except Exception:  # noqa: BLE001
-        return ""
+_jst_date = _frame.jst_date   # Last-Modified（HTTP 日付）→ JST の日付。読めなければ空
 
 
 def get_json(url: str) -> Optional[dict]:
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-            return json.loads(r.read().decode("utf-8"))
-    except Exception as e:  # noqa: BLE001
-        log.warning("probe 失敗: %s ＝ %s", url, e)
-        return None
+    return _frame.get_json(url, ua=UA, timeout=TIMEOUT, log=log)
 
 
 # ── probe の組み立て（dataset → 確認する対象）───────────────────────────────
@@ -214,17 +179,7 @@ def build_probes(registry: Registry) -> dict:
     return probes
 
 
-def stored_last_period(registry: Registry, store: ValueStore, org: str, dataset: str) -> tuple[str, str]:
-    """dataset の収録済み最終 period（系列の実データ最大値・粒度混在は文字列 max の目安）と、値の retrieved_at の最大（＝最後に取り込んだ日）。"""
-    last, ingested = "", ""
-    for s in registry.series.values():
-        if s.org != org or s.dataset != dataset or not store.has_data(s.series_id):
-            continue
-        ps = store.all_periods(s.series_id)
-        if ps:
-            last = max(last, ps[-1])
-        ingested = max(ingested, store.last_retrieved(s.series_id))
-    return last, ingested
+stored_last_period = _frame.stored_last_period   # dataset の収録の最終期と、値の retrieved_at の最大
 
 
 # ── 各 probe の実行 ──────────────────────────────────────────────────────────
@@ -423,82 +378,15 @@ stored_last_period_cache: dict = {}
 
 
 def check(only: str = "") -> list[dict]:
-    """全 dataset を probe して rows を返す（state 保存込み）。`stats.ops.refresh` からも使う。"""
+    """全 dataset を probe して rows を返す（state 保存込み）。`stats.ops.refresh` からも使う。枠は共有ライブラリ。"""
     registry = default_registry()
     store = ValueStore()
-    probes = build_probes(registry)
-    state = {}
-    if STATE_PATH.exists():
-        try:
-            state = json.loads(STATE_PATH.read_text())
-        except Exception:  # noqa: BLE001
-            state = {}
-
-    rows = []
-    today = datetime.now().date().isoformat()
-    for key, p in sorted(probes.items()):
-        if only and only not in p["dataset"]:
-            continue
-        stored_last_period_cache[(p["org"], p["dataset"])], ingested = stored_last_period(registry, store, p["org"], p["dataset"])
-        since = state.get(key, {}).get("pending_since")
-        row = run_probe(key, p, state)
-        row["stored_last"] = stored_last_period_cache[(p["org"], p["dataset"])]
-        # API 系で「取得元の最新 year > 収録の最新 year」なら更新あり（年の文字列比較で足りる範囲のみ・IMF/世銀/OECD）
-        if row["changed"] is None and row["signal"].startswith("最新 ") and row["stored_last"]:
-            src_year = row["signal"][3:].strip()[:4]
-            stored_year = row["stored_last"].removeprefix("FY")[:4]
-            if src_year.isdigit() and stored_year.isdigit():
-                row["changed"] = src_year > stored_year
-        # 取込待ち（日次の差分では翌日に消える分を、取り込まれるまで残す）。probe 失敗の日は前回の状態をそのまま持ち越す
-        row["ingested_at"] = ingested
-        # 検知の日＝取得元の更新日が分かれば（Last-Modified）その日・無ければ今日（久しぶりの実行で取込済みの変化を待ちにしない）
-        src_date = row.pop("source_date", "")
-        detected = min(today, src_date or today)
-        if since and src_date:
-            since = min(since, src_date)
-        row["pending_since"] = carry_pending(since, row["changed"], ingested, detected, stateless=p["kind"] in STATELESS_KINDS,
-                                             guide_only=p["guide_only"])
-        if p["guide_only"] and row["changed"]:
-            row["note"] = (row["note"] + " " if row["note"] else "") + "guide だけ（取り込む値は無い）＝原典の読み方の記述の見直しが要るかを見る"
-        if row["pending_since"]:
-            state.setdefault(key, {})["pending_since"] = row["pending_since"]
-        else:
-            state.get(key, {}).pop("pending_since", None)
-        rows.append(row)
-
-    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    STATE_PATH.write_text(json.dumps(state, ensure_ascii=False, indent=1))
-    return rows
+    return _frame.check(registry, store, build_probes(registry), run_probe, state_path=STATE_PATH,
+                        stateless_kinds=STATELESS_KINDS, only=only, last_period_cache=stored_last_period_cache)
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="取得元の更新の存否確認（読み取りのみ・値は取り込まない）")
-    ap.add_argument("--json", action="store_true", help="機械可読 JSON で出力")
-    ap.add_argument("--only", default="", help="dataset 名の部分一致で絞る")
-    a = ap.parse_args(argv)
-
-    rows = check(a.only)
-
-    changed = [r for r in rows if r["changed"]]
-    pending = [r for r in rows if r["pending_since"]]
-    errors = [r for r in rows if r["status"] == "error"]
-    unconfigured = [r for r in rows if r["status"] == "config_missing"]
-    excluded = [r for r in rows if r["status"] == "excluded"]
-    if a.json:
-        print(json.dumps({"checked_at": datetime.now().isoformat(timespec="seconds"),
-                          "changed": len(changed), "pending": len(pending), "errors": len(errors),
-                          "config_missing": len(unconfigured), "excluded": len(excluded), "rows": rows}, ensure_ascii=False, indent=1))
-    else:
-        print("=== stats freshness（取得元の更新の存否確認）===", file=sys.stderr)
-        w = max(len(r["dataset"]) for r in rows) if rows else 10
-        for r in rows:
-            mark = "更新あり" if r["changed"] else ("取込待ち" if r["pending_since"] else ("—" if r["changed"] is False else "？"))
-            wait = f"（{r['pending_since']} に検知・最終取込 {r['ingested_at'] or '-'}）" if r["pending_since"] else ""
-            print(f"  [{mark}] {r['dataset']:<{w}} 収録={r['stored_last'] or '-':<9} 取得元={r['signal'] or '-'}{wait} {r['note']}",
-                  file=sys.stderr)
-        print(f"総合: 更新あり {len(changed)}・取込待ち {len(pending)} dataset・probe 不能 {len(errors)}"
-              f"・設定なし {len(unconfigured)}・対象外 {len(excluded)}（詳細は --json）", file=sys.stderr)
-    return 1 if (changed or pending) else (2 if errors else 0)
+    return _frame.main(check, title="=== stats freshness（取得元の更新の存否確認）===", argv=argv)
 
 
 if __name__ == "__main__":

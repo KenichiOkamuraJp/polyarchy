@@ -58,6 +58,9 @@ OUT_DIR = ROOT / "ops" / "usage"
 WEEKLY_PATH = OUT_DIR / "weekly.jsonl"
 HTML_PATH = OUT_DIR / "usage_report.html"
 FRESHNESS_STATE = ROOT / "stats" / "data" / "cache" / "freshness.json"
+# 海外統計DB の鮮度確認の直近の結果（有効な箱だけ・日次の更新チェックが書く）。状態ファイルではなく結果を読む＝国際機関の最新年は
+# 収録と直接比べる型で、状態ファイルに確認の時刻を残さない（状態から数えると dataset の数が少なく出る）。
+INTL_FRESHNESS_RUN = ROOT / "intlstats" / "data" / "cache" / "freshness_last_run.json"
 HEALTHZ_DEFAULT = ("http://localhost:8765/healthz", "http://localhost:8766/healthz")
 HEALTHZ_COMPANIES = "http://localhost:8767/healthz"
 HEALTHZ_DELIBERATIONS = "http://localhost:8768/healthz"
@@ -316,6 +319,15 @@ def merge_weekly(existing: list[dict], fresh: list[dict]) -> list[dict]:
 
 # ── 現況（freshness / healthz）────────────────────────────────────────────────
 
+def freshness_run_summary(path: Path) -> dict:
+    """更新チェックが保存した `freshness --json` の直近の結果から「いつ・いくつ確認したか」だけを読む（無ければ空）。"""
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        return {"datasets": len(doc.get("rows", [])), "last_checked": doc.get("checked_at", "")}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def freshness_summary() -> dict:
     """stats freshness の状態ファイルから「いつ・いくつ確認したか」だけを読む（無ければ空）。"""
     try:
@@ -475,6 +487,11 @@ intlstats {latest.get('intlstats', 0)} 件（find {latest.get('intlstats_find', 
                      "（月次 <code>python -m stats.ops.freshness</code>）</li>")
     else:
         parts.append("<li>freshness：状態ファイルなし（未実行）</li>")
+    if intlstats_enabled():
+        fi = freshness_run_summary(INTL_FRESHNESS_RUN)
+        parts.append(f"<li>intlstats freshness：{fi['datasets']} dataset・最終確認 {e(fi.get('last_checked') or '—')}"
+                     "（毎日の更新チェック・手元では <code>python -m intlstats.ops.freshness</code>）</li>" if fi
+                     else "<li>intlstats freshness：結果なし（更新チェックが未実行）</li>")
     for h in health:
         if h["ok"] is None:
             parts.append(f'<li>/healthz {e(h["url"])}：<span class="note">応答なし（未起動 or 公開 URL は Access 遮断＝仕様）</span></li>')

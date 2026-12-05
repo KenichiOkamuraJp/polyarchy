@@ -132,7 +132,7 @@ if [[ "${ENABLE_INTLSTATS_APP:-false}" == "true" ]]; then
   say "  [+4] intlstats 4 ゲート（exit code が合否）"
   python -m intlstats.eval.mcp_smoke    >>"$GATE_LOG" 2>&1 || fail "intlstats mcp_smoke FAIL"
   python -m intlstats.eval.exact_match  >>"$GATE_LOG" 2>&1 || fail "intlstats exact_match FAIL"
-  python -m intlstats.eval.test_core    >>"$GATE_LOG" 2>&1 || fail "intlstats test_core FAIL"
+  INTLSTATS_TEST_STRICT=1 python -m intlstats.eval.test_core >>"$GATE_LOG" 2>&1 || fail "intlstats test_core FAIL（STRICT＝値のファイルに依存する検査のスキップも FAIL。統計参照DB の値も手元に要る）"
   python -m intlstats.eval.find_quality >>"$GATE_LOG" 2>&1 || fail "intlstats find_quality FAIL"
   INTL_GATES="4/4 PASS"
 fi
