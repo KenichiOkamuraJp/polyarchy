@@ -230,6 +230,7 @@ prod で用意するのは IdP 側の設定：
 3. **Resource indicator に登録する値＝各サービスの公開 URL（パス込み）の 4 本**：
    `https://recommendations.<導入団体ドメイン><パス>`・`https://stats.…`・`https://companies.…`・`https://deliberations.…`（パスは §2.3 の値）。
    Default 指定は 1 本（どれでもよい＝resource を送るクライアントは非 Default のサービスにも通る・2026-09-02 実測）。
+   ★登録の場所＝管理画面の Connect → Configuration → MCP resource indicators。**環境ごとに別の一覧**＝画面の上の環境の表示が、発行者（`AUTH_ISSUER`）の環境になっていることを確かめてから足す（別の環境に足しても効かず、利用側は接続の画面で失敗する。後からサービスを足すときも同じ＝[RUNBOOK §5「サービスを足す」](RUNBOOK_OPS.md)の 4）。
 4. **名簿限定の入口**：招待制／ドメイン制限／CSV 一括のどれで運用するかを導入団体側の名簿管理と合わせて決める。
    決まるまでは Production 環境をサインアップ制限なしで作らない（作る時点で制限を入れる）。
 > **env の書き方（非自明）**：`AUTH_AUD_<SVC>` の値は**トークンの `aud` と完全一致**で書く。AuthKit は resource indicator の値を `aud` に載せる＝

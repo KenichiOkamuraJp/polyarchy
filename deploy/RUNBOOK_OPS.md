@@ -355,6 +355,7 @@ bash deploy/scripts/release.sh staging                     # 配る前の確認�
    ```
 4. **IdP（WorkOS）**＝Resource indicator に 2 と同じ文字列 `https://companies.<domain>/<秘密パス>` を追加（三点一致＝PROD_MIGRATION §2.5）。
    ★**保存の後、Connect → Configuration → MCP resource indicators の一覧に行が出ていることを確かめる**（2026-10-04 の deliberations は行が保存されておらず、claude.ai が「認証に失敗」になった）。
+   ★**箱が使っている環境の一覧に足す**：IdP の管理画面は環境（検証用／Production）ごとに設定が別で、開いたときに検証用の環境が出ていることがある。箱が使っているのは発行者（`AUTH_ISSUER`）の環境＝**既存のサービスの行が、いまの URL の形で並んでいる一覧**がそれ。環境を移した後の古い環境には、移す前の形の行が残っている＝そこに足しても効かない（2026-12-05 の intlstats は古い環境に足していて、claude.ai が「接続できませんでした」になった）。
    見分けの目印＝箱の CW Logs `polyarchy/<svc>` に「Bearer 欠如」の 401 しか無く、トークン付きの要求が 1 件も無ければ IdP 側（サーバ側のディスカバリ `/.well-known/oauth-protected-resource` が正しくても起きる）。
 5. **Terraform**＝`bash deploy/scripts/deploy.sh <env> apply`（対話で `yes` を待つ＝端末で流す。端末の対話なしで流すときは `deploy.sh <env> plan`〔読み取りだけ・plan を保存〕→ 差分を読む → `deploy.sh <env> apply-plan`〔保存した plan をそのまま適用し、直後の plan が `No changes` であることまで確かめる。保存した plan が無ければ止まる。差分の無い plan は保存されない＝`No changes` の後の `apply-plan` は「plan が無い」で止まる〕＝2026-10-13〜。本書のほかの「`deploy.sh <env> apply`」も同じ）（ロググループ・health/401/5xx アラーム・箱ロールの書込先・S3 ライフサイクル。EC2 の差分は `ignore_changes` で出ない）。
    ★**順序＝配布（8）より前**に固定する（2026-10-04 に整理）。理由はロググループ＝箱の CW agent はサービスのログが出た時点でロググループを自分で作る＝配布の後に apply すると作成が `ResourceAlreadyExists` でぶつかる（保持 30 日を terraform 側で持つ設計＝先に作る）。
