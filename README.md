@@ -7,7 +7,7 @@
 **統計参照DB `stats`**（事実）、**企業情報DB `companies`**（企業側の事実・2026-09 追加）、**審議会議事録DB `deliberations`**（決まるまでの議論・2026-10 追加）。「主張↔事実の突き合わせ」が並べる理由。扱うのは**すべて公開資料・公開データ**。
 
 Polyarchy はサービス全体の名前。実体は**コーパス（文書ジャンル）ごとに独立したサービス**の集まりで、
-各サービスは自分の MCP サーバ（別プロセス・別ホスト名）を持ち、共通契約 `polyarchy_common`（と、文書検索のサービスは検索部品の共有ライブラリ `polyarchy_retrieval`）だけを共有する。
+各サービスは自分の MCP サーバ（別プロセス・別ホスト名）を持ち、共通契約 `polyarchy_common`（と、文書検索のサービスは検索部品の共有ライブラリ `polyarchy_retrieval`、値を厳密に参照するサービスは共有ライブラリ `polyarchy_values`）だけを共有する。
 
 ## できること（現行 4 サービス・いずれも MCP サーバとして公開・利用者は自分の Claude／ChatGPT から呼ぶ）
 
@@ -47,13 +47,14 @@ Polyarchy はサービス全体の名前。実体は**コーパス（文書ジ�
 polyarchy/
 ├── polyarchy_common/     共通契約：メタデータ共通コア（層の不変条件）・分野タグ21分類・ログ/stdio保護・捕捉ログ・Access JWT・MCP HTTP 定型
 ├── polyarchy_retrieval/  文書検索の部品（分かち書き・BM25・RRF・埋め込み/リランカーの登録・Qdrant ストア〔layer 必須〕）＝torch を引くので共通契約と分ける
+├── polyarchy_values/     値の厳密参照の部品（期間表記の解釈・値ストア・系列の登録簿と発見層の検索・「探す・引く」の本体・評価の実行部）＝統計参照DB が使う・海外統計DB が同じ部品を使う（置き場と語彙は各サービスが渡す）
 ├── recommendations/               政策主張DB（経済団体の提言＋政府の主張系文書）
 │   ├── core/             検索スタックの固有部分（config・フィルタ・比較型の分解・llama_index の包装・search_api・多段。部品は polyarchy_retrieval）
 │   ├── serving/          入口（mcp_server。参照用 Web UI は 2026-09-02 廃止・2026-10-09 コード削除）
 │   ├── ingest/           収集・チャンキング・取込・タグ付け・メタデータ監査
 │   ├── eval/             評価セット運用・回帰ゲート・スモークテスト
 │   └── data/             PDF・catalog・eval・捕捉ログ（大物は S3 管理・git 外）
-├── stats/                統計参照DB — 主張↔事実の突き合わせ。ベクトルではなく発見層（目録・系列検索）＋厳密参照層（値の完全一致）。core/ingest/serving/eval/ops/docs
+├── stats/                統計参照DB — 主張↔事実の突き合わせ。ベクトルではなく発見層（目録・系列検索）＋厳密参照層（値の完全一致）。core/ingest/serving/eval/ops/docs（仕組みは polyarchy_values・ここは語彙と取得元に固有の規則）
 ├── deliberations/        審議会議事録DB（2026-10-04 配線・opt-in＝ENABLE_DELIBERATIONS_APP。docs/＝再配布条件・収録範囲。原文・中間物・索引は data/＝git 外）
 ├── deploy/               AWS 構成（Terraform / bootstrap / systemd / Cloudflare / 運用手順）— 全サービス共通
 ├── ops/usage/            週次利用レポートの集計の出力先（weekly.jsonl＝数字のみ。実利用の数字なので git 外。生成は `python -m polyarchy_common.usage_report`）
@@ -65,7 +66,7 @@ polyarchy/
 
 現行は 4 サービスで、構造は**足すことを前提**に作ってある。新しいサービスは兄弟フォルダとして増え、
 共通契約 `polyarchy_common`（メタデータの共通コア・層の不変条件・捕捉ログ・認証・MCP HTTP 定型）・文書検索の部品の共有ライブラリ
-`polyarchy_retrieval`（文書検索のサービスだけ）と `deploy/`（同じ箱・同じ配布経路・同じ監視）だけを共有する＝**あるサービスの作業は他サービスのソースを読まない**
+`polyarchy_retrieval`（文書検索のサービスだけ）・値の厳密参照の部品の共有ライブラリ `polyarchy_values`（値を参照するサービスだけ）と `deploy/`（同じ箱・同じ配布経路・同じ監視）だけを共有する＝**あるサービスの作業は他サービスのソースを読まない**
 （把握範囲を 1 サービスに閉じる）。連邦レイヤは作らず、利用者側の Claude がルーターになる（設計＝[docs/長期開発計画.md](docs/長期開発計画.md)）。
 想定している拡張（**境界＝外部の公開データの整理と利活用促進**。導入組織の非公開文書を扱うモジュールは本ソフトウェアの範囲外＝
 必要な組織が自組織帰属の別リポジトリで、本ソフトウェアを依存として使う形で作る。層の不変条件＝公開固定・フェイルクローズは共通契約が担保）：

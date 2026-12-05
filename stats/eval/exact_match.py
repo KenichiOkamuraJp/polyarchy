@@ -10,88 +10,36 @@
     絶対の期で書くと、取得元が次の期を公表した日に必ず落ちる＝最終期より先の絶対の期はこのゲートが FAIL にする。
   - 正例は、中身が入れ替わるファイル（ROLLING_LOCATORS＝例：財務省の当月分 CSV）を参照しない（test_core が検査）。
 
+実行部（判定と表示）は共有ライブラリ `polyarchy_values.evalkit.exact_match`（2026-12-05 に切り出し）＝ここは統計参照DB の
+評価セット・サーバ・値ストアを渡す入口。
+
 実行（リポジトリ root）：  python -m stats.eval.exact_match
 """
 import asyncio
-import json
 
-from mcp import ClientSession
-from mcp.client.stdio import stdio_client
+from polyarchy_values import evalkit
+from polyarchy_values.evalkit import resolve_period  # noqa: F401（再公開＝test_core が使う）
 
 from stats.core.paths import EVAL_DIR
-from stats.core.periods import parse, shift
 from stats.core.values import ValueStore
-from stats.eval._client import payload as _payload, server_params
+from stats.eval._client import server_params
 
 
 # 中身が時間で入れ替わるファイル＝正例の source_locator に使わない（月が替わると行が別のファイルへ移り locator が外れる）
 ROLLING_LOCATORS = {("mof_csv", "jgbcm.csv")}  # 財務省 国債金利：当月分（前月までは jgbcm_all.csv へ移る）
 
 
-def resolve_period(period: str, last: str) -> str | None:
-    """`@last+N` を収録の最終期 last から解決する（絶対の期はそのまま）。last が空なら None。"""
-    if not period.startswith("@last+"):
-        return period
-    return shift(last, int(period.removeprefix("@last+"))) if last else None
-
-
 def _load(name: str) -> list[dict]:
     p = EVAL_DIR / name
     if not p.exists():
         return []
-    return [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
+    return evalkit.read_jsonl(p)
 
 
 async def main() -> int:
     pos, neg = _load("exact_match.jsonl"), _load("fail_closed.jsonl")
-    if not pos and not neg:
-        print("評価セットが空（stats/data/eval/）"); return 1
     params, _tmp_log = server_params("polyarchy_stats_exact_qlog.jsonl")
-    print(f"=== 原典完全一致ゲート: 正例 {len(pos)}・負例 {len(neg)} ===")
-    fails: list[str] = []
-    async with stdio_client(params) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-            for c in pos:
-                r = _payload(await session.call_tool("lookup_statistic", {"series_id": c["series_id"], "period": c["period"],
-                                                                          "region": c.get("region", "JP")}))
-                ok = r.get("found") is True and str(r.get("value")) == str(c["expected_value"])
-                acc = (r.get("source") or {}).get("accessor") or {}
-                loc = c.get("source_locator") or {}
-                ok_loc = all(str(acc.get(k)) == str(v) for k, v in loc.items())
-                if c.get("expected_kind"):
-                    ok_loc = ok_loc and r.get("kind") == c["expected_kind"]
-                mark = "✓" if ok and ok_loc else "✗"
-                print(f"  {mark} {c['id']}: {c['series_id']} {c['period']} 期待={c['expected_value']} 実際={r.get('value')} found={r.get('found')} locator={'一致' if ok_loc else '不一致'}")
-                if not (ok and ok_loc):
-                    fails.append(c["id"])
-            store = ValueStore()
-            for c in neg:
-                ps = store.periods(c["series_id"], c.get("region", "JP"))
-                last = ps[-1] if ps else ""
-                period = resolve_period(c["period"], last)
-                if period is None:
-                    print(f"  ✗ {c['id']}: {c['period']} を解決できない（収録なし）"); fails.append(c["id"]); continue
-                pl, pp = parse(last), parse(period)
-                if (not c["period"].startswith("@") and c.get("reason") == "out_of_range" and pl and pp
-                        and pp.sort_key() > pl.sort_key()):
-                    print(f"  ✗ {c['id']}: {period} は収録の最終期 {last} より先＝次の公表で落ちる形。period を @last+N で書く")
-                    fails.append(c["id"] + ":absolute_future"); continue
-                r = _payload(await session.call_tool("lookup_statistic", {"series_id": c["series_id"], "period": period,
-                                                                          "region": c.get("region", "JP")}))
-                ok = r.get("found") is False and (not c.get("reason") or r.get("reason") == c["reason"])
-                rel = f"（{c['period']}＝{period}）" if period != c["period"] else ""
-                print(f"  {'✓' if ok else '✗'} {c['id']}{rel}: found={r.get('found')} reason={r.get('reason')}（期待 {c.get('reason')}）")
-                if not ok:
-                    fails.append(c["id"])
-                if "value" in r:
-                    print(f"  ✗ {c['id']}: found=false なのに value を含む"); fails.append(c["id"] + ":value")
-    print("=" * 60)
-    if fails:
-        print(f"総合: FAIL ✗ {len(fails)} 件: {fails}")
-        return 1
-    print(f"総合: PASS ✅（正例 {len(pos)} 完全一致・負例 {len(neg)} fail-closed）")
-    return 0
+    return await evalkit.exact_match(params, pos, neg, ValueStore(), where="stats/data/eval/")
 
 
 if __name__ == "__main__":

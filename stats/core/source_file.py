@@ -10,10 +10,13 @@
 - 出さない型は UNLINKED_TYPES に理由つき（API で取る国際系列・公表のたびにファイルの番号が替わる型）＝出典の `url` を使う。
 - 推測しない：必要な欄が無い・ひな型が埋まっていない・http(s) でない・知らない型は None（壊れたリンクを返さない）。
 - 新しく取りに行かない＝鮮度は値と同じ（取得元がファイルを動かせば、次の再取込までは取込の時点の URL のまま）。
+- 出典の欄の形（`file_url`／`file_urls`＝`file_fields`）は共有ライブラリ `polyarchy_values.service`（2026-12-05 に切り出し）。URL の規則はここ。
 """
 from __future__ import annotations
 
 from typing import Callable, Optional
+
+from polyarchy_values.service import FILE_FIELDS, file_fields  # noqa: F401（出典の欄の形＝共有ライブラリ・再公開）
 
 ESRI = "https://www.esri.cao.go.jp/jp/sna/data/data_list/"
 ESTAT_TABLE = "https://www.e-stat.go.jp/dbview?sid={sid}"
@@ -132,15 +135,3 @@ def source_file_url(accessor: Optional[dict]) -> Optional[str]:
         return None
     rule = _RULES.get(str(accessor.get("type") or ""))
     return rule(accessor) if rule else None
-
-
-def file_fields(by_url: dict[str, list[str]]) -> dict:
-    """{原票の URL: [期, …]}（期の順に入れた dict）→ 出典の欄。1 本なら file_url、期によって違えば file_urls＝[{url, periods}]、無ければ空。"""
-    if not by_url:
-        return {}
-    if len(by_url) == 1:
-        return {"file_url": next(iter(by_url))}
-    return {"file_urls": [{"url": u, "periods": ps} for u, ps in by_url.items()]}
-
-
-FILE_FIELDS = ("file_url", "file_urls")

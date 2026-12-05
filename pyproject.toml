@@ -56,8 +56,10 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-# リポジトリ root が Python の root：polyarchy_common/（共通契約）・polyarchy_retrieval/（文書検索の部品＝extras recommendations の依存で動く）と各サービス。
+# リポジトリ root が Python の root：polyarchy_common/（共通契約）・polyarchy_retrieval/（文書検索の部品＝extras recommendations の依存で動く）・
+# polyarchy_values/（値の厳密参照の部品＝共通の依存だけで動く）と各サービス。★パッケージを足したら、各フォルダの env で
+# `pip install --no-deps --no-build-isolation -e .` を入れ直す（editable install の対応づけは入れた時点のもの＝RUNBOOK §7）。
 # サービスは1フォルダ=1パッケージ（フォルダ名＝コーパスID）：recommendations / stats / …
 where = ["."]
-include = ["polyarchy_common*", "polyarchy_retrieval*", "recommendations*", "stats*", "companies*", "deliberations*"]
+include = ["polyarchy_common*", "polyarchy_retrieval*", "polyarchy_values*", "recommendations*", "stats*", "companies*", "deliberations*"]
 exclude = ["*.data*", "*.notebooks*", "*.scratchpad*", "*.archive*", "*.tests*"]

@@ -6,7 +6,8 @@
 
 ## 読む範囲（厳守）
 
-- 読んでよい：`stats/` 配下すべて、`polyarchy_common/`（共通契約・各 docstring が仕様）、`deploy/`（配信）、`docs/`（全体計画）
+- 読んでよい：`stats/` 配下すべて、`polyarchy_common/`（共通契約・各 docstring が仕様）、`polyarchy_values/`（値の厳密参照の部品の共有ライブラリ・2026-12-05〜＝登録簿・値ストア・期の解釈・「探す・引く」の本体・評価の実行部の実体はここ。`stats.core.*` は固有の語彙と置き場を宣言する入口）、`deploy/`（配信）、`docs/`（全体計画）
+  - ★ `polyarchy_values/` はほかのコーパスも使う＝stats に固有のもの（語彙・`scope`・取得元の規則・文言）を書き足さない（stats 側のサブクラスに書く）。変えたら使っている全サービスのゲートで不変を確かめる。サービスを import しない（`test_common` が検査）。
 - **読まない**：`recommendations/`（政策主張DB）のソース。必要なのは契約だけで、それは
   **`polyarchy_common/README.md`（共通部の正典・2026-09-02 再編）＋`stats/docs/共通契約.md`（stats の各論）**に書いてある
   ＝この2枚は読んでよい（どちらも許可範囲内。recommendations/docs/共通契約.md は読まなくてよい＝あちらの各論）。

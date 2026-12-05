@@ -62,9 +62,10 @@ stats/
 │                        業種分類対応表.md・第7弾／第9弾の反映計画・記録/（開発経緯と設計判断）
 ├── core/
 │   ├── paths.py         データ置き場の唯一の定義（DATA_DIR・REGISTRY_PATH・VALUES_DIR・CACHE_DIR・EVAL_DIR・QUERY_LOG_PATH＝env STATS_QUERY_LOG）
-│   ├── registry.py      統計系列レジストリ（Series / Registry・共通コア＋命名規則検証・発見層の最小検索・目録）
-│   ├── periods.py       期間表記の厳密解釈・取得元時間コードの決定論変換（CONVERTERS）・和暦→西暦（from_wareki_fy/from_wareki_date）
-│   ├── values.py        値ストア（data/values/<series_id>.jsonl・完全一致 lookup）
+│   ├── registry.py      統計系列レジストリ（Series / Registry＝共有ライブラリ polyarchy_values の型を継ぎ、stats の語彙〔部門・機関名・地域の粒度・
+│   │                    dataset の注記・scope〕と並びの規則を宣言。検証・発見層の検索・目録の実体は polyarchy_values/registry.py）
+│   ├── periods.py       期間表記の厳密解釈（実体は polyarchy_values/periods.py）＋取得元時間コードの決定論変換（CONVERTERS）・和暦→西暦（from_wareki_fy/from_wareki_date）
+│   ├── values.py        値ストア（data/values/<series_id>.jsonl・完全一致 lookup。実体は polyarchy_values/values.py・置き場と地域の既定値 JP をここで束ねる）
 │   ├── licenses.py      再配布・商用利用条件の表（PDL・LICENSES・license_for＝取得経路で決める）
 │   ├── dataset_notes.py dataset ごとの「分析の定石」（式・系列 ID・定義＝値は含まない。list_datasets の analysis_notes）
 │   └── hojin_vocab.py   法人企業統計の業種・規模スラグの語彙      dim_vocab.py  それ以外の dims（業種・活動・規模）の語彙
@@ -89,10 +90,12 @@ stats/
 │   ├── bls.py           米 BLS Public Data API v1      eurostat.py  Eurostat 配信 API（JSON-stat）
 │   ├── pdf_hakusho.py   中小企業白書 付属統計資料 PDF（開業率・廃業率）
 │   └── pdf_shunto.py    経団連 春季妥結 PDF（決定論パーサ・現在は status=guide で既定対象なし）
-├── serving/mcp_server.py MCP サーバ（発見層・参照層・fail-closed・理由コード・stdio/HTTP）
+├── serving/mcp_server.py MCP サーバ（ツールの定義・サーバの説明・stats 固有の文言と案内。発見層・参照層・fail-closed・理由コードの本体は
+│                        polyarchy_values/service.py の ValueService を継ぐ・stdio/HTTP）
 ├── ops/                 freshness.py（取得元の更新の存否確認）・refresh.py（月次更新）・qe_update.py（QE の公表回更新）・
 │                        quality_candidates.py（捕捉ログ→評価問の草稿）・series_quality.py・hojin_consistency.py（記録のみ）
 ├── eval/                _client.py（ゲート共通：サーバ起動パラメータ・payload 取り出し）・mcp_smoke.py・exact_match.py・test_core.py（core＋ingest 純関数）・find_quality.py
+│                        （exact_match・find_quality の実行部は polyarchy_values/evalkit.py＝評価セットと基準はここ）
 └── data/                registry/（git）・eval/（git）・values/ cache/ query_log/（git 外・S3 data/stats/）
 ```
 

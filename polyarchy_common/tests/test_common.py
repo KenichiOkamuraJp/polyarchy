@@ -3984,6 +3984,99 @@ def test_no_subscription_streams():
             stop()
 
 
+def test_services_and_shared_libraries_keep_apart():
+    """サービスは互いのソースを読まない・共有ライブラリはサービスを import しない（ルート CLAUDE.md §3・2026-12-05＝値の厳密参照の
+    部品を `polyarchy_values` に切り出したとき〔海外統計DB の開発計画 段 0〕に検査にした。それまでは規約だけで、検査が無かった）。
+    パッケージ＝リポジトリ直下の `__init__.py` のあるフォルダ。`polyarchy_` で始まるものが共有（共通契約・共有ライブラリ）、
+    ほかがサービス＝サービスを足しても一覧を写さない。import は関数の中のものも数える。共有の側の tests/ は見ない
+    （この検査自身が全サービスを組み立てる）。固定すること＝① サービスがほかのサービスを import しない ② 共有がサービスを
+    import しない（例外は下の 1 件だけ＝増やさない）③ 値の厳密参照の部品は、サービス無しで読めて動く。"""
+    import ast
+    import subprocess
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    tops = sorted(d.name for d in root.iterdir() if d.is_dir() and (d / "__init__.py").exists())
+    shared = [t for t in tops if t.startswith("polyarchy_")]
+    services = [t for t in tops if t not in shared]
+    assert set(SERVICES) <= set(services) and {"polyarchy_common", "polyarchy_retrieval", "polyarchy_values"} <= set(shared), tops
+
+    def imported(f):
+        out = set()
+        for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if isinstance(n, ast.Import):
+                out |= {a.name.split(".")[0] for a in n.names}
+            elif isinstance(n, ast.ImportFrom) and not n.level and n.module:
+                out.add(n.module.split(".")[0])
+        return out
+
+    # 既にある例外（運用ダッシュボードが政策主張DB の収録の鮮度を関数の中で読む）。新しく足さない＝共有に要るものは共有へ移す。
+    allowed = {("polyarchy_common/ops_dashboard.py", "recommendations")}
+    bad = []
+    for pkg in tops:
+        for f in sorted((root / pkg).rglob("*.py")):
+            rel = f.relative_to(root).as_posix()
+            if pkg in shared and "tests" in f.relative_to(root / pkg).parts:
+                continue
+            for other in sorted(imported(f) & (set(services) - {pkg})):
+                if (rel, other) not in allowed:
+                    bad.append(f"{rel} → {other}")
+    assert not bad, bad                                                                                        # ①②
+    # ③ サービスを 1 つも読み込まずに、型を継いだ小さなコーパスで探す・引くが動く（置き場と語彙は引数と宣言で受ける）
+    code = r"""
+import sys, tempfile
+from dataclasses import dataclass
+from pathlib import Path
+from polyarchy_values.registry import Registry, Series
+from polyarchy_values.service import ValueService
+from polyarchy_values.values import ValueRecord, ValueStore, write_values
+
+def mk(cls, sid, **kw):
+    return cls(series_id=sid, title="指標", org="xx", source_url="https://example.org/", freq="a", dataset="d", measure="m",
+               accessor={"type": "t"}, **kw)
+
+assert Series.CORPUS == "" and any("corpus" in e for e in mk(Series, "xx.d.m.a").violations())   # コーパス ID は宣言が要る
+
+@dataclass(frozen=True)
+class S(Series):
+    region_codes: tuple = ("USA", "FRA")
+    CORPUS = "toy"
+    SECTORS = ("甲",)
+    REGION_LEVELS = ("cty",)
+
+class R(Registry):
+    SERIES = S
+
+reg = R()
+reg.register(mk(S, "xx.d.m.a.cty", sector="甲", region_level="cty"))
+assert reg.series["xx.d.m.a.cty"].payload()["corpus"] == "toy"
+assert any("sector" in e for e in mk(S, "xx.d.m.a", sector="乙").violations())
+try:
+    reg.search("指標", scope="jp")
+    raise SystemExit("宣言していない絞り込みを受けた")
+except TypeError:
+    pass
+base = Path(tempfile.mkdtemp())
+write_values(base, "xx.d.m.a.cty", [ValueRecord("xx.d.m.a.cty", "2024", "USA", "1.50", "", "v", "2026-01-01", {"type": "t"})])
+log = []
+svc = ValueService(reg, ValueStore(base), capture=log.append, log=__import__("logging").getLogger("t.values"))
+hit = svc.lookup_statistic("xx.d.m.a.cty", "2024", "USA")
+assert hit["found"] and hit["value"] == "1.50" and hit["layer"] == "公開（固定）", hit
+for period, region, reason in (("2023", "USA", "out_of_range"), ("2024", "FRA", "not_published"), ("2024", "JPN", "region_not_available"),
+                               ("FY2024", "USA", "period_format")):
+    r = svc.lookup_statistic("xx.d.m.a.cty", period, region)
+    assert r["found"] is False and r["reason"] == reason and "value" not in r, (period, region, r)
+assert svc.lookup_statistic("xx.d.zz.a.cty", "2024", "USA")["reason"] == "unknown_series"
+assert svc.find_statistics("指標")["count"] == 1 and svc.find_statistics("指標", sector="乙")["count"] == 0
+assert svc.list_datasets()["count"] == 1
+assert [x["tool"] for x in log].count("lookup_statistic") == 6 and len(log) == 8   # 語彙外の絞り込みは入口で返す＝捕捉しない
+loaded = [m for m in sys.modules if m.split(".")[0] in set(sys.argv[1:])]
+assert not loaded, loaded
+"""
+    r = subprocess.run([sys.executable, "-c", code, *services], capture_output=True, text=True, cwd=str(root))
+    assert r.returncode == 0, r.stderr[-800:] or r.stdout[-800:]
+
+
 if __name__ == "__main__":
     import json
     import sys
