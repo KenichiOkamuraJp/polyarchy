@@ -827,17 +827,25 @@ def main() -> int:
     if need("cao.sna2020.gdp_nominal.fy"):
         _with = [d_ for d_ in _cat["datasets"] if d_["period_range"]["first"]]
         _bad = []
-        for d_ in _with[::max(1, len(_with) // 6)]:      # 抜き取り：全部を読んで出した範囲（これまでの出し方）と同じ
+        # 抜き取り：全部を読んで出した範囲と同じ。範囲は系列の引ける地域の全部を通して出す（一覧の最初の地域だけで出さない）
+        _multi = [d_ for d_ in _with if set(d_["region_level"]) - {"national"}][:3]
+        _sample = _with[::max(1, len(_with) // 6)] + [d_ for d_ in _multi if d_ not in _with[::max(1, len(_with) // 6)]]
+        for d_ in _sample:
             fs, ls = [], []
             for x in reg.series.values():
                 if x.org == d_["org"] and x.dataset == d_["dataset"]:
-                    ps = vs.periods(x.series_id, x.region_codes[0] if x.region_codes else "JP")
-                    if ps:
-                        fs.append(ps[0]); ls.append(ps[-1])
+                    for r_ in x.region_codes or ("JP",):
+                        ps = vs.periods(x.series_id, r_)
+                        if ps:
+                            fs.append(ps[0]); ls.append(ps[-1])
             if (d_["period_range"]["first"], d_["period_range"]["last"]) != (min(fs), max(ls)):
                 _bad.append(d_["dataset"])
         chk(len(_with) >= 30 and not _bad and vs.held_records <= vs.max_records,
-            f"B58 目録の収録期間が、全部の値を読んで出した範囲と同じ（抜き取り {len(_with[::max(1, len(_with) // 6)])} dataset{_bad or ''}）・読んだ後も上限の内")
+            f"B58 目録の収録期間が、全部の値を読んで出した範囲と同じ（抜き取り {len(_sample)} dataset・地域別を {len(_multi)} つ含む{_bad or ''}）・読んだ後も上限の内")
+        _valued = {(x.org, x.dataset) for x in reg.series.values() if _st.has_data(x.series_id)}
+        _blank = sorted(f"{d_['org']}:{d_['dataset']}" for d_ in _cat["datasets"]
+                        if (d_["org"], d_["dataset"]) in _valued and not d_["period_range"]["first"])
+        chk(not _blank, f"値のある dataset の収録期間が空でない（一覧の最初の地域に値が無くても出る{_blank or ''}）")
     strict = os.environ.get("STATS_TEST_STRICT") == "1"
     if strict and skipped:
         print(f"  ✗ STATS_TEST_STRICT=1：値ストア依存の検査のスキップ {len(skipped)} 件（データの復元・代表系列の名前を確かめる）")

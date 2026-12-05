@@ -621,12 +621,15 @@ class ValueService:
             for x in registry.series.values():
                 if x.org != d["org"] or x.dataset != d["dataset"] or not store.has_data(x.series_id):
                     continue
-                # 全系列をなめる＝値を抱えない入口で両端だけ取る（`periods` は系列の値を全部読んで抱える）
-                ends = store.period_bounds(x.series_id, x.region_codes[0] if x.region_codes else store.default_region)
-                if ends:
-                    firsts.append(ends[0]); lasts.append(ends[1])
+                # 全系列をなめる＝値を抱えない入口で両端だけ取る（`periods` は系列の値を全部読んで抱える）。
+                # 範囲は系列の引ける地域の全部を通して出す＝一覧の最初の地域だけで出すと、その地域に値が無い系列で空になり、
+                # 値がある系列でもその地域の範囲しか出ない（地域の一覧が無い系列は既定の地域）
+                for region in x.region_codes or (store.default_region,):
+                    ends = store.period_bounds(x.series_id, region)
+                    if ends:
+                        firsts.append(ends[0]); lasts.append(ends[1])
             d["period_range"] = {"first": min(firsts) if firsts else "", "last": max(lasts) if lasts else "",
-                                 "note": "値ストアの実範囲（系列により異なる。粒度が混在する dataset は表記が混ざる）"}
+                                 "note": "値ストアの実範囲（系列・地域により異なる。粒度が混在する dataset は表記が混ざる）"}
             rows.append(d)
         self._capture({"tool": "list_datasets", "sector": sector, "org": org, **extra, "result_count": len(rows), "source": "mcp"})
         return {"count": len(rows), "datasets": rows,

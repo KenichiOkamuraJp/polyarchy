@@ -185,6 +185,17 @@ def test_listing_holds_no_values() -> None:
         assert store.last_period(S_PRICE.series_id) == "" and store.held_records == 0
         # 値を引くと、その系列だけ抱える
         assert svc.lookup_statistic(sid, "2020", "USA")["value"] == "-2.8" and store.held_records == 4, store.held_records
+    # 目録の収録期間は、系列の引ける国の全部を通した範囲（一覧の最初の国に値が無くても空にならない・最初の国だけの範囲にもならない）
+    from intlstats.serving.mcp_server import IntlStatsService
+    for codes in (("JPN", "DEU", "USA"), ("DEU", "USA"), ("DEU", "JPN", "USA")):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            Registry.write(tmp / "series.jsonl", [dataclasses.replace(S_GROWTH, region_codes=codes), S_PRICE], command="t", definition="t")
+            write_values(tmp / "values", S_GROWTH.series_id, _records(S_GROWTH.series_id))
+            svc = IntlStatsService(Registry.load(tmp / "series.jsonl"), ValueStore(tmp / "values"), capture=lambda rec: None,
+                                   log=logging.getLogger("t.intlstats"))
+            rng = svc.list_datasets(None, None)["datasets"][0]["period_range"]
+            assert (rng["first"], rng["last"]) == ("2019", "2021") and svc.store.held_records == 0, (codes, rng)
 
 
 def test_default_registry_matches_definition() -> None:
@@ -295,11 +306,12 @@ def test_real_store_holds_no_values() -> None:
         fs, ls = [], []
         for s in reg.series.values():
             if (s.org, s.dataset) == (d["org"], d["dataset"]):
-                for r in s.region_codes[:1]:                               # 目録は系列の最初の国で範囲を出す
+                for r in s.region_codes:                                   # 目録は系列の引ける国の全部を通した範囲を出す
                     ps = full.periods(s.series_id, r)
                     if ps:
                         fs.append(ps[0]); ls.append(ps[-1])
         assert (d["period_range"]["first"], d["period_range"]["last"]) == (min(fs, default=""), max(ls, default="")), d["dataset"]
+        assert d["period_range"]["first"] and d["period_range"]["last"], f"値のある dataset の収録期間が空 {d['dataset']}"
     assert len(cat["datasets"]) == len(reg.catalog())
 
 
