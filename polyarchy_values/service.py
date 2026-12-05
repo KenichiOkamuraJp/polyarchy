@@ -150,8 +150,7 @@ class ValueService:
         out = []
         for s in found:
             p = s.payload()
-            ps = store.all_periods(s.series_id)
-            p["last_period"] = p.get("last_period") or (ps[-1] if ps else "")
+            p["last_period"] = p.get("last_period") or store.last_period(s.series_id)   # 値を抱えない入口（行ごとに値を全部読まない）
             p["has_values"] = store.has_data(s.series_id)
             p["period_example"] = FREQ_EXAMPLE.get(s.freq, "")
             if p.get("breaks"):  # 発見層では簡約（全文は lookup の quality）
@@ -622,9 +621,10 @@ class ValueService:
             for x in registry.series.values():
                 if x.org != d["org"] or x.dataset != d["dataset"] or not store.has_data(x.series_id):
                     continue
-                ps = store.periods(x.series_id, x.region_codes[0] if x.region_codes else store.default_region)
-                if ps:
-                    firsts.append(ps[0]); lasts.append(ps[-1])
+                # 全系列をなめる＝値を抱えない入口で両端だけ取る（`periods` は系列の値を全部読んで抱える）
+                ends = store.period_bounds(x.series_id, x.region_codes[0] if x.region_codes else store.default_region)
+                if ends:
+                    firsts.append(ends[0]); lasts.append(ends[1])
             d["period_range"] = {"first": min(firsts) if firsts else "", "last": max(lasts) if lasts else "",
                                  "note": "値ストアの実範囲（系列により異なる。粒度が混在する dataset は表記が混ざる）"}
             rows.append(d)

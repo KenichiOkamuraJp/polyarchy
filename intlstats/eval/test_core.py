@@ -6,8 +6,9 @@
 2. 登録簿の書き出しと読み込み：組で書き、読むと同じ系列に戻る・共有の表を片方だけ変えると読まない
 3. 「探す・引く」：テストの中だけの小さな登録簿と値で、発見層の到達・値の完全一致・値が無いときの理由
    （期の表記違い・範囲の外・地域なし・国を省いた・未登録）・パネル。**近い国・近い期の値を返さない**
-4. 既定の登録簿（git で追跡する生成物）が、定義（seed_registry）から作り直したものと 1 バイトも違わない
-5. 統計参照DB（`stats`）を読み込まない
+4. 目録・調査主体の一覧・検索・ヘルスチェックは値を 1 件も抱えない（値を引いた系列だけ抱える）
+5. 既定の登録簿（git で追跡する生成物）が、定義（seed_registry）から作り直したものと 1 バイトも違わない
+6. 統計参照DB（`stats`）を読み込まない
 
 実行（リポジトリ root）：  python -m intlstats.eval.test_core
 """
@@ -137,6 +138,26 @@ def test_find_and_lookup() -> None:
         assert len(looks) == 12 and {c["region"] for c in looks} == {"USA", "DEU", "JPN", "JP", ""}, len(looks)
 
 
+def test_listing_holds_no_values() -> None:
+    """目録・調査主体の一覧・検索・ヘルスチェックは、値を 1 件も抱えない（全系列をなめる入口＝抱えるとメモリが値の全量になる）。"""
+    from intlstats.serving.mcp_server import _health_check
+    with tempfile.TemporaryDirectory() as d:
+        svc, _captured = _service(Path(d))
+        store, sid = svc.store, S_GROWTH.series_id
+        assert svc.find_statistics("成長率")["count"] == 1
+        cat = svc.list_datasets(None, None)
+        assert cat["datasets"][0]["period_range"]["first"] == "2019" and cat["datasets"][0]["period_range"]["last"] == "2021", cat
+        assert svc.list_sources()["sources"][0]["with_values"] == 1
+        assert _health_check(svc.registry, store)() == {"ok": True, "registry_series": 2, "with_values": 1}
+        assert store.held_records == 0, store.held_records
+        # 期の両端は国ごと。国を省く（空）とどの国にも当たらない
+        assert store.period_bounds(sid, "USA") == ("2019", "2021") and store.period_bounds(sid, "DEU") == ("2020", "2020")
+        assert store.period_bounds(sid, "JPN") is None and store.period_bounds(sid) is None and store.last_period(sid) == "2021"
+        assert store.last_period(S_PRICE.series_id) == "" and store.held_records == 0
+        # 値を引くと、その系列だけ抱える
+        assert svc.lookup_statistic(sid, "2020", "USA")["value"] == "-2.8" and store.held_records == 4, store.held_records
+
+
 def test_default_registry_matches_definition() -> None:
     from intlstats.ingest import seed_registry
     reg = default_registry()
@@ -165,6 +186,7 @@ TESTS = (
     ("語彙の宣言（コーパス ID・国の粒度・国コードの形・国の一覧は必須）", test_vocabulary),
     ("登録簿を組で書いて読む・片方だけ変えると読まない・違反は書かない", test_registry_roundtrip),
     ("探す・引く（値の完全一致・理由コード・近い国や期を返さない・パネル・捕捉）", test_find_and_lookup),
+    ("目録・一覧・検索・ヘルスチェックは値を抱え込まない", test_listing_holds_no_values),
     ("既定の登録簿が定義から作り直したものと同じ", test_default_registry_matches_definition),
     ("統計参照DB を読み込まない", test_does_not_read_stats),
 )

@@ -42,5 +42,6 @@ python -m polyarchy_common.tests.test_common                # 共通契約の単
 - ★ **登録簿（`data/registry/series.jsonl` と `series_shared.json`）は生成物**＝手で直さない。定義（`ingest/seed_registry.py`）を直して作り直す（`test_core` が「定義から作り直したものと 1 バイトも違わない」を見る）。2 ファイルは組（sha256 で照合）＝片方だけ変えると読み込みで止まる。
 - ★ **ツールの定義（名前・説明・引数）とサーバの説明は、コネクタが作られた後は変えない**（記録＝`polyarchy_common/tests/tool_definitions/intlstats.json`・変えると ChatGPT のコネクタは作り直し）。コネクタがまだ無い間（箱で有効にする配布まで）は、意図して変えて記録を取り直してよい。
 - ★ **箱で有効にする（`ENABLE_INTLSTATS_APP=true`）のは、系列と値を入れてから**＝空のまま有効にした配布は `release.sh` が止める。手順は [deploy/RUNBOOK_OPS.md](../deploy/RUNBOOK_OPS.md) §5「サービスを足す（intlstats）」。
+- ★ **値を返さずに多くの系列を見る処理（目録・一覧・検索の行・ヘルスチェック）は、値ストアの `has_data`・`period_bounds`・`last_period` だけを使う**（2026-12-05）＝この 3 つは値を抱えない。`lookup`・`periods` などは系列の値を全部読んで抱える＝全系列に回すと、サービスのメモリが値の全量に近づく（統計参照DB で目録 1 回が 0.15 GB → 2.6 GB になっていた）。`/healthz` は定期的に呼ばれる＝ここで値を抱えると、起動してすぐに全部を抱える。`test_core` が見る。
 - 系列の `notes` に、その dataset の全系列に共通の語を書かない・評価問は時間で壊れない形で作る（`@last+N`）＝統計参照DB で踏んだ地雷と同じ（[stats/CLAUDE.md](../stats/CLAUDE.md)「取込の地雷」は読んでよい文書）。
 - 運用の地雷（トンネル・IP 許可リスト・秘密の置き場）はルート [CLAUDE.md](../CLAUDE.md) §5。

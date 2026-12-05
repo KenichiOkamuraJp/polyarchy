@@ -160,7 +160,7 @@ Chroma 経路はバッチ2 段4〔2026-08-28〕で全廃＝v5 データは S3 `d
 |---|---|
 | `python -m stats.eval.mcp_smoke` | MCP 疎通・fail-closed（該当なしは found=false＋理由）・stdout クリーン |
 | `python -m stats.eval.exact_match` | **原典完全一致**（`stats/data/eval/*.jsonl`）＝正例・負例とも全件 PASS（評価セットは収録拡充とともに成長＝2026-09-15 時点 正例 312／負例 103） |
-| `STATS_TEST_STRICT=1 python -m stats.eval.test_core` | 期間表記・レジストリ検証・ingest 純関数・取得元の型の配線の網羅（ネットワーク不要）。値ストアに依存する検査は STRICT でスキップ 0（release.sh はこの形で呼ぶ） |
+| `STATS_TEST_STRICT=1 python -m stats.eval.test_core` | 期間表記・レジストリ検証・ingest 純関数・取得元の型の配線の網羅・値ストアが値を抱え込まない（目録・一覧・検索の後に 0 件・抱える件数の上限）（ネットワーク不要）。値ストアに依存する検査は STRICT でスキップ 0（release.sh はこの形で呼ぶ） |
 | `python -m stats.eval.find_quality` | 発見層の到達率＝全問 PASS（2026-09-15 時点 227 問。下限は test_core が固定＝不退転） |
 
 取込・更新時はデータセット固有の整合ゲートも通す（法人企業統計の合計整合・SNA/資金循環の恒等式 7 本など＝
@@ -171,7 +171,7 @@ Chroma 経路はバッチ2 段4〔2026-08-28〕で全廃＝v5 データは S3 `d
 | ゲート | 基準 |
 |---|---|
 | `python -m intlstats.eval.mcp_smoke` | MCP 疎通・ツールの顔ぶれ・`region` が必須（省いた呼び出しを受け付けない）・fail-closed・stdout クリーン |
-| `python -m intlstats.eval.test_core` | 語彙と国コードの検証・登録簿の組の照合・「探す・引く」と理由コード（近い国・近い期を返さない）・登録簿が定義から作り直したものと同じ・統計参照DB を読み込まない（ネットワーク不要） |
+| `python -m intlstats.eval.test_core` | 語彙と国コードの検証・登録簿の組の照合・「探す・引く」と理由コード（近い国・近い期を返さない）・目録・一覧・検索・ヘルスチェックが値を抱え込まない・登録簿が定義から作り直したものと同じ・統計参照DB を読み込まない（ネットワーク不要） |
 | `python -m intlstats.eval.exact_match` | **原典完全一致**＝正例・負例とも全件 PASS（評価セットは系列を移す段で入れる＝それまでは空で FAIL の作り） |
 | `python -m intlstats.eval.find_quality` | 発見層の到達率＝全問 PASS（同上） |
 

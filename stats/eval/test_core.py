@@ -772,6 +772,72 @@ def main() -> int:
     rolling = [c["id"] for c in _load_eval("exact_match.jsonl")
                if ((c.get("source_locator") or {}).get("type"), (c.get("source_locator") or {}).get("file")) in ROLLING_LOCATORS]
     chk(not rolling, f"正例が「当月分」など中身が入れ替わるファイルを参照しない（{rolling or 'なし'}）")
+    # B58（2026-12-05）：値ストアは値を抱え込まない。目録 1 回で全系列の値（約 160 万件）を読んで持ち続け、サービスのメモリが
+    # 0.15 GB → 2.6 GB になっていた。①値があるか・期の両端は値を抱えずに答える ②抱える値の件数に上限（古い順に手放す・答えは同じ）
+    from polyarchy_values.values import MAX_HELD_RECORDS, ValueRecord as _VR, ValueStore as _PVS, write_values as _wv
+    _d = _P(tempfile.mkdtemp())
+    try:
+        def _recs(sid, rows):
+            return [_VR(series_id=sid, period=p_, region=r_, value=v_, status="", vintage="v", retrieved_at="2026-01-01",
+                        accessor={"cell": f"{r_}/{p_}"}) for p_, r_, v_ in rows]
+        _wv(_d, "t.a", _recs("t.a", [(f"FY{y}", "JP", str(y)) for y in range(2001, 2011)]
+                             + [(f"FY{y}", "13", str(-y)) for y in (2005, 2006, 2007)]))                  # 13 件・2 地域
+        _wv(_d, "t.m", _recs("t.m", [("2024-03", "JP", "1"), ("2024-11", "JP", "2"), ("2023-12", "JP", "3")]))   # 書いた順が期の順でない
+        _wv(_d, "t.b", _recs("t.b", [("2020", "JP", "7"), ("2021", "JP", "8"), ("2022", "JP", "9")]))
+        (_d / "t.blank.jsonl").write_text("\n  \n", encoding="utf-8")                                    # 空行だけ＝値なし
+        _full = _PVS(_d, default_region="JP", max_records=10**9)                                          # 突き合わせの相手（全部を抱える）
+        _st = _PVS(_d, default_region="JP", max_records=12)
+
+        def _ends(store, sid, region):
+            ps = store.periods(sid, region)
+            return (ps[0], ps[-1]) if ps else None
+        chk(_st.has_data("t.a") and _st.has_data("t.m") and not _st.has_data("t.blank") and not _st.has_data("t.none")
+            and _st.held_records == 0, "B58 値があるかは、値を抱えずに答える（空行だけのファイル・無いファイルは「無い」）")
+        _pairs = [("t.a", None), ("t.a", "JP"), ("t.a", "13"), ("t.a", "27"), ("t.m", None), ("t.blank", None), ("t.none", None)]
+        chk(all(_st.period_bounds(sid, r_) == _ends(_full, sid, r_) for sid, r_ in _pairs)
+            and _st.period_bounds("t.a", "13") == ("FY2005", "FY2007") and _st.period_bounds("t.m") == ("2023-12", "2024-11")
+            and _st.period_bounds("t.a", "27") is None
+            and all(_st.last_period(sid) == (_full.all_periods(sid) or [""])[-1] for sid in ("t.a", "t.m", "t.blank", "t.none"))
+            and _st.held_records == 0, "B58 期の両端・最後の期は、値を抱えずに答える（全部を読んだ並びの先頭と末尾に一致・地域ごと）")
+        _a1 = _st.lookup("t.a", "FY2005", "13"); _n_a = _st.held_records     # 13 件＝上限 12 を超えるが、いま引いた系列は手放さない
+        _m1 = _st.lookup("t.m", "2024-11"); _n_m = _st.held_records          # 次の系列を読むと、古い方（t.a）を手放す
+        _a2 = _st.lookup("t.a", "FY2010")                                    # 手放した系列は読み直す＝答えは同じ
+        chk(_a1 == _full.lookup("t.a", "FY2005", "13") and _n_a == 13 and _m1 == _full.lookup("t.m", "2024-11") and _n_m == 3
+            and _a2 == _full.lookup("t.a", "FY2010") and _st.held_records == 13
+            and _st.periods("t.a", "13") == _full.periods("t.a", "13") and _st.period_bounds("t.a", "13") == ("FY2005", "FY2007")
+            and _st.lookup("t.a", "FY2011") is None and _st.lookup("t.none", "FY2010") is None,
+            "B58 抱える値の件数に上限＝超えたら古い系列から手放す・手放した系列は読み直して同じ値を返す（無い期は None のまま）")
+        _lru = _PVS(_d, default_region="JP", max_records=16)
+        _lru.lookup("t.a", "FY2001"); _lru.lookup("t.m", "2024-03"); _lru.lookup("t.a", "FY2002")   # t.a を引き直す＝t.m の方が古い
+        _lru.lookup("t.b", "2020")                                                                  # 19 件＞16 → t.m を手放す
+        chk(_lru.held_records == 16 and _lru.held_series == ["t.a", "t.b"] and _lru.lookup("t.m", "2023-12").value == "3",
+            "B58 手放すのは、最後に引いたのが最も古い系列から（読んだ順ではない）")
+    finally:
+        shutil.rmtree(_d, ignore_errors=True)
+    import logging as _logging
+    from stats.serving.mcp_server import PANEL_LIMIT, PANEL_SERIES_LIMIT, RANGE_LIMIT, StatsService
+    _st = ValueStore()
+    _svc = StatsService(reg, _st, capture=lambda rec: None, log=_logging.getLogger("stats.test_core"), range_limit=RANGE_LIMIT,
+                        panel_limit=PANEL_LIMIT, panel_series_limit=PANEL_SERIES_LIMIT)
+    _cat = _svc.list_datasets()
+    _svc.list_sources()
+    _found = _svc.find_statistics("名目GDP")
+    chk(_cat["count"] >= 30 and _found["count"] > 0 and _st.held_records == 0 and _st.max_records == MAX_HELD_RECORDS,
+        f"B58 目録（{_cat['count']} 行）・調査主体の一覧・検索は値を 1 件も抱えない（抱える上限の既定 {MAX_HELD_RECORDS:,} 件）")
+    if need("cao.sna2020.gdp_nominal.fy"):
+        _with = [d_ for d_ in _cat["datasets"] if d_["period_range"]["first"]]
+        _bad = []
+        for d_ in _with[::max(1, len(_with) // 6)]:      # 抜き取り：全部を読んで出した範囲（これまでの出し方）と同じ
+            fs, ls = [], []
+            for x in reg.series.values():
+                if x.org == d_["org"] and x.dataset == d_["dataset"]:
+                    ps = vs.periods(x.series_id, x.region_codes[0] if x.region_codes else "JP")
+                    if ps:
+                        fs.append(ps[0]); ls.append(ps[-1])
+            if (d_["period_range"]["first"], d_["period_range"]["last"]) != (min(fs), max(ls)):
+                _bad.append(d_["dataset"])
+        chk(len(_with) >= 30 and not _bad and vs.held_records <= vs.max_records,
+            f"B58 目録の収録期間が、全部の値を読んで出した範囲と同じ（抜き取り {len(_with[::max(1, len(_with) // 6)])} dataset{_bad or ''}）・読んだ後も上限の内")
     strict = os.environ.get("STATS_TEST_STRICT") == "1"
     if strict and skipped:
         print(f"  ✗ STATS_TEST_STRICT=1：値ストア依存の検査のスキップ {len(skipped)} 件（データの復元・代表系列の名前を確かめる）")

@@ -72,6 +72,7 @@ python -m polyarchy_common.tests.test_common  # 共通契約の単体テスト
 - ★ **取得元の型（accessor.type）を足したら**、`stats/ops/refresh.py` の `TYPE_TO_MODULE` と `stats/ops/freshness.py` の `build_probes` の両方に配線するか、`freshness.EXCLUDED_TYPES` に理由つきで載せる（test_core が「registered の全 type がどちらかにある」「probe が unsupported を出さない」を検査する）。漏れると月次の更新で「更新したつもりで古いまま」になる（`esri_xlsx_yearsheets` の 439 系列が漏れていた）。
 - ★ **取得元の型を足したら、原典の確認先（`core/source_file.py`）にも配線する**（2026-11-09）＝`_RULES` に URL の作り方を足すか、`UNLINKED_TYPES` に理由つきで載せる（test_core が「registered の全 type がどちらか一方にある」を検査）。取込の URL の定数を写したら `COPIED_FROM_INGEST` に出どころを書く（test_core が取込の定数と突き合わせる＝サーバは取込を import しない）。
 - ★ **test_core の値ストアに依存する検査は `need(<代表系列>)` で囲む**（`has_data` で黙って飛ばさない）。release.sh は `STATS_TEST_STRICT=1` で呼ぶ＝スキップが 1 つでもあれば FAIL。
+- ★ **値を返さずに多くの系列を見る処理（目録・一覧・検索の行・ヘルスチェック）は、値ストアの `has_data`・`period_bounds`・`last_period` だけを使う**（B58・2026-12-05）＝この 3 つは値を抱えない。`lookup`・`periods`・`all_periods`・`last_retrieved`・`count` は系列の値を全部読んで抱える（件数に上限あり・超えたら古い系列から手放す）＝全系列に回すと、上限の内でもメモリを使い、読み直しで遅くなる。上限を外すと、目録 1 回でサービスのメモリが値の全量（0.15 GB → 2.6 GB）になる。`test_core` が「目録・調査主体の一覧・検索の後に値を 1 件も抱えていない」を見る。
 - ★ **法人企業統計の業種×規模のセルの定義は `hojin_industry_panel` が正**（古い層〔第2弾の PL・KEY10・第5弾の HOJIN_VA〕と同じ series_id は build() が位置を保って置き換える）。属性（提供開始・注記・分野）はパネルの側で直す。
 - 系列 ID の分解は `Registry.split_id`（登録済みの系列の形に合わせる＝点を含む measure・地域の接尾辞も切れる）。位置（`split(".")[2]`）で切らない。
 - dims に dataset 固有の語彙を足したら、`dim_vocab.dim_order` にも原表の順を足す（test_core が検査する）。
