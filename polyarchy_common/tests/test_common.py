@@ -777,6 +777,33 @@ def test_guard_path_rule():
     assert expr("") == ""
 
 
+def test_disabled_service_gets_no_capture_dir():
+    """有効にしていないサービスの捕捉ログのフォルダを、箱の bootstrap（新しい箱で燃料を戻す所）が作らない（2026-12-05）。
+    海外統計DB は登録簿（git 追跡）が data/ にある＝無効な箱にも data/ が在り、「data/ が無ければ飛ばす」では見分けられない。
+    作ってしまうと、捕捉ログの同期が空のフォルダを同期して「ok」と記録する＝ダッシュボードの「absent＝サービスが無い」にならない。"""
+    import re
+    import subprocess
+    import tempfile
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    boot = (root / "deploy/bootstrap/bootstrap.sh").read_text(encoding="utf-8")
+    fn = re.search(r"^restore_fuel\(\) \{.*?^\}$", boot, re.S | re.M)
+    assert fn, "bootstrap.sh に restore_fuel が無い"
+
+    def run(flag: str, rel: str, prefix: str) -> bool:
+        d = Path(tempfile.mkdtemp())
+        (d / rel).parent.mkdir(parents=True)                      # サービスの data/ は在る（登録簿が tar に入っている）
+        script = (f"set -u; aws() {{ return 1; }}; chown() {{ :; }}; S3_BUCKET=b; DATA_S3_PREFIX=data; AWS_REGION=r; SVC_USER=u\n"
+                  f"ENABLE_INTLSTATS_APP={flag}\n{fn.group(0)}\nrestore_fuel \"{d / rel}\" {prefix}\n")
+        r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
+        assert r.returncode == 0, r.stderr
+        return (d / rel).is_dir()
+
+    assert run("false", "intlstats/data/query_log", "intlstats/query_log") is False, "無効なのに intlstats の捕捉ログのフォルダを作った"
+    assert run("true", "intlstats/data/query_log", "intlstats/query_log") is True
+    assert run("false", "stats/data/query_log", "stats/query_log") is True          # ほかのサービスは今までどおり（data/ が在れば作る）
+
+
 def test_capture_log_services_aligned():
     """捕捉ログを持つサービスの一覧（usage_report の S3_PREFIXES／LOG_DIRS＝正）が、箱の fuelsync（S3 への保護コピー）・
     logprune（30 日で削除）・箱の書込権限（iam.tf）・S3 の保持ルール（storage.tf）に揃っている（2026-10-09＝便を足すたびに

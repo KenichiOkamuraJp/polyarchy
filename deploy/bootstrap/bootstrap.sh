@@ -201,6 +201,9 @@ fi
 # から 1 回だけ戻す＝戻さないと最初の fuelsync が S3 の現行版を新しい箱の小さいファイルで上書きし、旧版は非現行 1 日で消える
 # （燃料が途切れる・2026-10-09）。戻した記録も logprune が ts で 30 日を超えた分を削る。サービスの一覧は fuelsync.sh と同じ（test_common）。
 restore_fuel() { # $1=手元の query_log ディレクトリ $2=S3 の data/ の後ろ（fuelsync.sh の sync_one の第 3 引数）
+  # 有効にしていないサービスには何も作らない＝ふつうは data/ が無いことで見分けるが、intlstats は登録簿（git 追跡）が data/ にある
+  # ＝無効な箱にも data/ が在る。ここで作ると、fuelsync が空のフォルダを同期して「ok」と書く（「absent＝サービスが無い」にならない）。
+  case "$2" in intlstats/*) [[ "$ENABLE_INTLSTATS_APP" == "true" ]] || return 0 ;; esac
   [[ -d "$(dirname "$1")" && ! -f "$1/queries.jsonl" ]] || return 0
   mkdir -p "$1"
   if aws s3 cp "s3://$S3_BUCKET/$DATA_S3_PREFIX/$2/queries.jsonl" "$1/queries.jsonl" --region "$AWS_REGION" --only-show-errors 2>/dev/null; then
