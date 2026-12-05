@@ -17,13 +17,14 @@ a{color:var(--accent)}
 .note{border-left:4px solid var(--accent);padding:.4rem .8rem;background:rgba(127,127,127,.08)}
 </style></head><body>
 <main>
-<nav><a href="/">Polyarchy</a><a href="/stats">stats（統計参照DB）</a><a href="/recommendations">recommendations（政策主張DB）</a><a href="/companies">companies（企業情報DB）</a><a href="/deliberations">deliberations（審議会議事録DB）</a><a href="/terms">利用規約</a><a href="/privacy">プライバシーポリシー</a></nav>
+<nav><a href="/">Polyarchy</a><a href="/stats">stats（統計参照DB）</a><a href="/intlstats">intlstats（海外統計DB）</a><a href="/recommendations">recommendations（政策主張DB）</a><a href="/companies">companies（企業情報DB）</a><a href="/deliberations">deliberations（審議会議事録DB）</a><a href="/terms">利用規約</a><a href="/privacy">プライバシーポリシー</a></nav>
 
 <h1>stats — 統計参照DB（Polyarchy）</h1>
-<p>更新日：2026-12-04</p>
-<p>日本の公的統計と国際機関統計の値を、<strong>公表どおりの値・出典つき</strong>で Claude から参照するためのリモート MCP サーバです。
+<p>更新日：2026-12-06</p>
+<p>日本の公的統計の値を、<strong>公表どおりの値・出典つき</strong>で Claude から参照するためのリモート MCP サーバです。
 「主張（政策提言）↔ 事実（統計）」の突き合わせのために作られており、<strong>該当するデータがなければ「ない」と返します</strong>（近い年・隣の指標・補間値を返しません）。</p>
 <p class="note">このサービスは、政府統計総合窓口(e-Stat)のAPI機能を使用していますが、サービスの内容は国によって保証されたものではありません。</p>
+<p>国際機関・外国政府の統計（IMF・OECD・世界銀行・米国 労働統計局・Eurostat）は、2026 年 12 月に <a href="/intlstats">intlstats（海外統計DB）</a>へ移しました。国別の系列（系列 ID の末尾が <code>.cty</code>）はそちらで引けます（系列 ID は同じです）。</p>
 
 <h2>接続</h2>
 <ol>
@@ -69,21 +70,16 @@ a{color:var(--accent)}
 <tr><td>中小企業庁</td><td>中小企業白書 付属統計資料（開業率・廃業率。原資料は厚生労働省「雇用保険事業年報」）</td><td><a href="https://www.meti.go.jp/main/rules.html">経済産業省 ウェブサイト利用規約（PDL1.0 準拠）</a></td><td>◎</td></tr>
 <tr><td>国立社会保障・人口問題研究所</td><td>日本の将来推計人口・社会保障費用統計（社会保障財源）</td><td><a href="https://www.ipss.go.jp/site-ad/">サイトのご利用にあたって（PDL1.0 準拠）</a></td><td>◎</td></tr>
 <tr><td>日本銀行</td><td>需給ギャップと潜在成長率・国際収支統計・本邦対外資産負債残高・資金循環統計・企業物価指数・外国為替相場・コールレートと基準貸付利率（主要時系列統計データ表）</td><td><a href="https://www.boj.or.jp/about/copyright.htm">著作権・免責事項</a>（出所明記で転載可・商用は事前相談）</td><td>△</td></tr>
-<tr><td>IMF</td><td>World Economic Outlook・Fiscal Monitor</td><td><a href="https://www.imf.org/en/about/copyright-and-terms#data">Copyright and Usage — Data</a>（再配布可・出典必須・商用は許諾申請）。IMF データは IMF から無償で入手できます</td><td>○</td></tr>
-<tr><td>OECD</td><td>Productivity database・Average annual wages・STAN（業種別）・Structural business statistics（規模階級別）</td><td><a href="https://www.oecd.org/en/about/terms-conditions.html">Terms and Conditions §3 Data</a></td><td>◎</td></tr>
-<tr><td>世界銀行</td><td>World Development Indicators</td><td><a href="https://datacatalog.worldbank.org/public-licenses">CC BY 4.0</a></td><td>◎</td></tr>
-<tr><td>米国 労働統計局（BLS）</td><td>消費者物価指数（CPI-U）・失業率</td><td><a href="https://www.bls.gov/opub/copyright-information.htm">Copyright Information</a>（パブリックドメイン・出典は BLS）／<a href="https://www.bls.gov/developers/termsOfService.htm">API Terms of Service</a>。BLS.gov cannot vouch for the data or analyses derived from these data after the data have been retrieved from BLS.gov.</td><td>◎</td></tr>
-<tr><td>Eurostat</td><td>HICP・失業率（EU 加盟国のデータのみ収録）</td><td><a href="https://ec.europa.eu/eurostat/help/copyright-notice">Copyright notice and free re-use of data</a>（出典明示で商用・非商用とも再利用可。EU・EFTA・加盟候補国以外の国のデータは商用不可＝本サービスでは収録していません）</td><td>◎</td></tr>
 <tr><td>日本経済団体連合会</td><td>春季労使交渉 妥結状況（値は保持せず案内のみ）</td><td><a href="https://www.keidanren.or.jp/about.html">著作権について</a></td><td>guide</td></tr>
 </table>
-<p>出典表示の例：「出典：政府統計の総合窓口(e-Stat)（https://www.e-stat.go.jp/）」「出典：「国民経済計算」（内閣府）（URL）、PDL1.0」「Source: International Monetary Fund, World Economic Outlook, &lt;URL&gt;」。応答の <code>source.citation</code> にそのまま使える 1 行が入っています。</p>
+<p>出典表示の例：「出典：政府統計の総合窓口(e-Stat)（https://www.e-stat.go.jp/）」「出典：「国民経済計算」（内閣府）（URL）、PDL1.0」。応答の <code>source.citation</code> にそのまま使える 1 行が入っています。</p>
 
 <h2>収集する情報</h2>
 <p>ツール名・引数（検索語・系列 ID・期間等）・該当有無・時刻・利用者のメールアドレスのハッシュ値を 30 日間記録し、収録データの拡充と品質改善に使います。会話本文は取得しません。詳細は<a href="/privacy">プライバシーポリシー</a>。</p>
 
 <h2>制限</h2>
 <ul>
-<li>収録は約 11,400 系列・55 データセット（2026-12 時点）。都道府県粒度は一部、月次は CPI 等に限られます。</li>
+<li>収録は約 11,100 系列・46 データセット（2026-12 時点・日本の公的統計のみ）。都道府県粒度は一部、月次は CPI 等に限られます。</li>
 <li>値は月次で更新します。速報値の改定は <code>vintage</code> で区別し、最新の公表値を返します。</li>
 <li>レート制限があります（通常の対話利用では到達しません）。</li>
 </ul>

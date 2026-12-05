@@ -42,11 +42,14 @@ configure_quiet_logging()
 SERVER_NAME = "polyarchy-stats"
 TOOLS_DESC = "公開ツール=[list_datasets, find_statistics, lookup_statistic, lookup_panel, list_sources] 層=公開固定 fail-closed"
 
-# 語彙外の sector・scope への案内（find_statistics と list_datasets で共通＝語彙外は決定的に 0 件なので入口で返す）
+# 語彙外の sector への案内（find_statistics と list_datasets で共通＝語彙外は決定的に 0 件なので入口で返す）
 SECTOR_HINT = ("sector は次のいずれか（完全一致）＝" + "／".join(SECTORS)
                + "。「家計・労働」「物価・金融」「対外・国際」は中黒込みで 1 部門"
                + "（例：「労働」→「家計・労働」・「物価」→「物価・金融」）。")
-SCOPE_HINT = "scope は jp（日本の統計）か intl（国際比較・国別）"
+# 範囲の外（2026-12-06〜）：国際機関・外国政府の統計は海外統計DB（別のサービス）へ移した＝ここには系列そのものが無い。
+# 以前の系列 ID（末尾が .cty）・機関コードで引かれたら「無い」と返したうえで行き先だけを案内する（値・近い国内の系列は返さない）
+ABROAD_ORGS = ("imf", "oecd", "wb", "bls", "eurostat")
+ABROAD_HINT = "国際機関・外国政府の統計（IMF・OECD・世界銀行・米国 BLS・Eurostat ほか）は海外統計DB（別のコネクタ）の範囲＝このサービスには収録が無い。"
 
 # 参照層の範囲指定（"開始..終了"）：1 応答の値数上限。超えたら found=false reason=range_too_wide（黙って切らない）。
 RANGE_LIMIT = int(os.environ.get("STATS_RANGE_LIMIT", "100"))
@@ -59,15 +62,14 @@ ESTAT_CREDIT = ("このサービスは、政府統計総合窓口(e-Stat)のAPI�
 
 # 利用者 Claude に渡すサーバ説明（MCP initialize の instructions）。振る舞い指示ではなく「何を返し・何を返さないか」。
 SERVER_INSTRUCTIONS = (
-    "Polyarchy 統計参照DB（stats）。日本の公的統計・国際機関統計の「値の厳密参照」サービス（読み取り専用・公開データのみ）。"
+    "Polyarchy 統計参照DB（stats）。日本の公的統計の「値の厳密参照」サービス（読み取り専用・公開データのみ）。"
+    "国際機関・外国政府の統計は海外統計DB（別のコネクタ）。"
     "2層構造：発見層（list_datasets＝目録／find_statistics＝系列検索）と参照層（lookup_statistic＝値の完全一致参照）。"
     "値は公表どおりの文字列で返し（換算・丸め・季調・接続なし）、該当が無ければ found=false と理由を返す（近似値・補間値は返さない）。"
-    "系列は scope＝jp（日本の統計）と intl（国際比較＝国別 ISO3・IMF/OECD/世銀）に分かれ、発見層は scope で絞れる（指定なしは jp が先）＝"
-    "国際比較を明示的に求められていないときは jp を使う（国際系列は定義が各機関のもので日本の国内統計と混ぜない）。"
     "各値には出典（統計名・調査主体・表・アクセサ・URL・取得日・引用1行）と license（再配布・商用利用条件：◎＝出典明示で商用可／"
     "○＝可だが条件あり／△＝商用は要相談）が付く。status=guide の系列は値を持たず、原典の読み方だけを返す。"
-    "収録は GDP・四半期速報（QE）・需給ギャップ・潜在成長率・物価・賃金・労働・財政・資金循環・人口・法人企業統計（業種×規模）・"
-    "国際機関統計（IMF/OECD/世銀）まで広い＝経済統計の値や有無を扱うときは Web 検索より先にまず find_statistics／list_datasets で"
+    "収録は GDP・四半期速報（QE）・需給ギャップ・潜在成長率・物価・賃金・労働・財政・資金循環・人口・法人企業統計（業種×規模）"
+    "まで広い＝経済統計の値や有無を扱うときは Web 検索より先にまず find_statistics／list_datasets で"
     "収録を確認する（未収録なら found=false が理由付きで返る＝それが確認の根拠になる）。"
     f"{ESTAT_CREDIT} 統計値そのものは各公表機関に帰属し、本サービスは値を保証しない（原典で確認すること）。"
 )
@@ -83,7 +85,6 @@ class StatsService(ValueService):
     ACCOUNTING_OVERLAP_NOTICE = ("範囲は会計断層の適用点を含まないが、早期適用等の影響幅（affects_from〜affects_to）と重なる＝一部の法人（規模が大きいほど多い）"
                                  "に影響が入りうる。規模間・業種間の比率比較では脚注を付ける")
     SAMPLE_SUMMARY_NOTE = "sample_caution の系列は標本が薄い（volatile＝散らばりが上位集計の 2 倍以上／small_cell＝母集団<100 社）＝単年の値で語らず数年平均か上位集計で見る"
-    CATALOG_EXTRA = {"scopes": {"jp": "日本の統計（全国・都道府県）", "intl": "国際比較（国別 ISO3・IMF/OECD/世銀）"}}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -92,19 +93,12 @@ class StatsService(ValueService):
     def sector_hint(self) -> str:
         return SECTOR_HINT
 
-    def extra_facet_hint(self, extra: dict) -> Optional[str]:
-        scope = extra.get("scope")
-        return SCOPE_HINT if scope and scope not in ("jp", "intl") else None
-
     def zero_hit_hint(self, org: Optional[str], extra: dict) -> str:
-        # 国際系列（M3）：国・年は系列の次元であって表題の語ではない＝AND に入れると決定的に 0 件。
-        if extra.get("scope") == "intl" or (org in ("imf", "oecd", "wb")):
-            return ("国際系列では国名・年を検索語に含めない"
-                    "（国は lookup_statistic の region 引数〔ISO3〕・年は period 引数。"
-                    "表題は指標名のみ＝例：query=名目GDP）。")
-        return ""
+        return ABROAD_HINT if org in ABROAD_ORGS else ""
 
     def unknown_series_hint(self, series_id: str) -> str:
+        if series_id.endswith(".cty") or series_id.split(".", 1)[0] in ABROAD_ORGS:
+            return ABROAD_HINT
         if series_id.startswith("mof.hojin."):
             return ("法人企業統計の系列 ID は mof.hojin.<measure>.<業種slug>-<規模slug>.fy（業種 slug は `_` 区切り＝mfg_food・wholesale、"
                     "規模＝allsize・cap1b・cap100m-1b・cap10m-100m・capu10m）。収録済みの measure は list_datasets(org=\"mof\") の measures。")
@@ -177,17 +171,15 @@ def build_server(registry: Registry, store: Optional[ValueStore] = None):
     def find_statistics(query: str = "", tags: Optional[list[str]] = None, org: Optional[str] = None,
                         sector: Optional[str] = None, kind: Optional[str] = None,
                         freq: Optional[str] = None, dataset: Optional[str] = None,
-                        industry: Optional[str] = None, size: Optional[str] = None, scope: Optional[str] = None, limit: int = 20) -> dict:
+                        industry: Optional[str] = None, size: Optional[str] = None, limit: int = 20) -> dict:
         """統計系列を**探す**（発見層）。値は返さない＝値は lookup_statistic で厳密参照する。
 
         引数：query=語（統計名・系列ID・表題の部分一致）／tags=分野タグ（21分類・政策主張DBと同じ語彙）／
-        org=調査主体コード（mof soumu cao boj mhlw imf …）／sector=部門（完全一致。有効値＝マクロ／企業／家計・労働／物価・金融／財政／人口／対外・国際。
+        org=調査主体コード（mof soumu cao boj mhlw ipss …）／sector=部門（完全一致。有効値＝マクロ／企業／家計・労働／物価・金融／財政／人口／対外・国際。
         「家計・労働」「物価・金融」「対外・国際」は中黒込みで 1 部門＝「労働」「物価」単独は語彙外）／
         kind=observation|projection（推計値を区別）／freq=a|fy|q|fq|h|m|d（期間粒度コード）／dataset=目録（list_datasets）の dataset 名で絞る／
         industry・size＝dims `<業種>-<規模>` の各トークンで絞る（法人企業統計 hojin：業種 62 スラグ＝allexfin・mfg・nonmfg・mfg_food・wholesale・construction …、
-        規模＝allsize・cap1b・cap100m-1b・cap10m-100m。系列 ID の dims 部分と同じ語）／
-        **scope＝jp|intl**（jp＝日本の統計〔全国・都道府県〕／intl＝国際比較〔国別・IMF/OECD/世銀〕。指定が無ければ両方返すが **jp が先**＝
-        国際比較は明示的に求められたときだけ scope=intl を付ける）／limit（≤50）。
+        規模＝allsize・cap1b・cap100m-1b・cap10m-100m。系列 ID の dims 部分と同じ語）／limit（≤50）。
         **並びは決定的**：全体（全産業・全規模）の系列が先・業種/規模の細分は後 → 表題一致 → 系列 ID。
         **細分は畳む**：families（kind=series_family）に 1 枚で返す。畳み軸は dataset ごとに 3 種：
         (1) dims 軸＝業種・規模の細分（hojin 等。全体系列は series 行に残す。id_pattern に dims の slug を埋めて lookup。
@@ -202,7 +194,7 @@ def build_server(registry: Registry, store: Optional[ValueStore] = None):
         層は公開固定。該当が無ければ count=0（推測で近い系列を返さない）。
         """
         return svc.find_statistics(query, tags=tags, org=org, sector=sector, kind=kind, freq=freq, dataset=dataset,
-                                   industry=industry, size=size, limit=limit, scope=scope)
+                                   industry=industry, size=size, limit=limit)
 
     @mcp.tool(title="統計値を厳密参照する（参照層）", annotations=ro("統計値を厳密参照する（参照層）"))
     def lookup_statistic(series_id: str, period: str, region: str = "JP") -> dict:
@@ -211,7 +203,7 @@ def build_server(registry: Registry, store: Optional[ValueStore] = None):
         引数：series_id（find_statistics が返す ID）／period（系列の粒度に厳密一致：暦年 "2024"・年度 "FY2024"・
         四半期 "2024Q1"・年度四半期 "FY2024Q1"・半期 "FY2024H1"・月 "2024-03"・日 "2024-03-31"。
         **範囲指定も可＝"開始..終了"**（例 "FY2000..FY2024"・両端含む・同一粒度・1 応答 100 値まで）＝時系列を 1 回で引ける）／
-        region（既定 "JP"、都道府県は JIS 2桁、国は ISO3）。
+        region（既定 "JP"、都道府県は JIS 2桁）。
         返り値：found=true なら value（公表どおりの文字列・換算なし）・unit・period・region・kind（observation|projection）・
         vintage・source（統計名・表・アクセサ＝原典の同じセルに戻れる・URL・取得日・引用1行）・
         **quality**（系列に断層があるとき：usable_from＝分類改定由来の連続利用開始期／breaks＝断層の一覧。各断層の kind＝
@@ -254,18 +246,17 @@ def build_server(registry: Registry, store: Optional[ValueStore] = None):
         return svc.lookup_panel(period, series_ids, id_pattern, dims, region, verbose)
 
     @mcp.tool(title="統計の目録（発見層の入口）", annotations=ro("統計の目録（発見層の入口）"))
-    def list_datasets(sector: Optional[str] = None, org: Optional[str] = None, scope: Optional[str] = None) -> dict:
+    def list_datasets(sector: Optional[str] = None, org: Optional[str] = None) -> dict:
         """利用できる統計の**目録**（発見層の入口）。「どんなデータがあるか」と聞かれたら**まずこれ**を呼ぶ。
 
-        系列を dataset（統計表の単位：法人企業統計・CPI・SNA 年次推計・IMF WEO・地方財政計画 …）ごとに集約して返す：
+        系列を dataset（統計表の単位：法人企業統計・CPI・SNA 年次推計・地方財政計画 …）ごとに集約して返す：
         統計名・調査主体・部門（sector）・系列数（値あり／派生／planned）・粒度・提供期間（値ストアの実範囲 min〜max）・地域粒度・単位・基準・
         分野タグ・代表 series_id・measure 一覧・**license**（再配布・商用利用条件：◎＝出典明示で商用可／○＝可だが要再確認／△＝商用は要相談・要確認）。
-        引数 sector／org／**scope（jp＝日本の統計／intl＝国際比較・国別）**で絞れる。各行に scope が付く。全体で 30〜40 行＝1 回で全体像が収まる。
-        **国際比較を求められていないときは scope=jp で引く**（国際系列＝IMF/OECD/世銀は国別 ISO3 で region が要る・定義も各機関のもの＝日本の国内分析と混ぜない）。
+        引数 sector／org で絞れる。全体で数十行＝1 回で全体像が収まる。
         次の一手：気になる dataset を find_statistics(dataset=…) で掘り、series_id を確定して lookup_statistic で値を引く。
         値は返さない。planned は未収録（取得元は特定済み・値なし・取込時期未定）＝lookup は found=false。層は公開固定。
         """
-        return svc.list_datasets(sector, org, scope=scope)
+        return svc.list_datasets(sector, org)
 
     @mcp.tool(title="調査主体コードの一覧", annotations=ro("調査主体コードの一覧"))
     def list_sources() -> dict:

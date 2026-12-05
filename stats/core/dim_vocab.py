@@ -49,61 +49,6 @@ SNA_ACTIVITY_S2_EXTRA = [  # 付表 2 だけにある行（総計と（参考）
     ("npish", "対家計民間非営利団体", "（参考）制度部門別：対家計民間非営利団体", "total_activities"),
 ]
 
-# ---------------------------------------------------------------- OECD SDBS：(slug, コード, 表示名)
-SDBS_ACTIVITY = [  # (slug, ACTIVITY コード, 表示名)
-    ("bizecon_exfin", "BTNXK", "企業部門（B–N・金融保険業を除く）"),
-    ("total", "_T", "全活動"),
-    ("mfg", "C", "製造業"),
-]
-SDBS_SIZE = [  # (slug, SIZE_CLASS コード, 表示名)＝従業者数階級
-    ("allsize", "_T", "全規模"), ("emp1_9", "S1T9", "従業者 1〜9 人"), ("emp10_19", "S10T19", "従業者 10〜19 人"),
-    ("emp20_49", "S20T49", "従業者 20〜49 人"), ("emp50_249", "S50T249", "従業者 50〜249 人"), ("emp250plus", "S_GE250", "従業者 250 人以上"),
-]
-
-# ---------------------------------------------------------------- OECD STAN（ISIC Rev.4）：(slug, ACTIVITY コード, 表示名, JSNA 付表 2 との対応)
-# 対応の「identity」＝日本の STAN 値が JSNA 付表 2 の値と全年で一致（2026-08-23 実測・OECD の日本の原典は JSNA）。slug を sna_activity と共有する。
-# 「sum」＝JSNA の 1 分類が STAN の複数セクションの和と一致。「estimate」＝STAN の日本値が OECD 推計（OBS_STATUS=E・SUT/SBS 法）で JSNA と一致しない。
-STAN_ACTIVITY = [
-    ("total_activities", "_T", "全活動", "identity"),
-    ("agri_forestry_fishery", "A", "農林水産業", "identity"),
-    ("mining", "B", "鉱業", "identity"),
-    ("mfg", "C", "製造業", "identity"),
-    ("mfg_food", "C10T12", "食料品・飲料・たばこ", "identity"),
-    ("mfg_textile_apparel_leather", "C13T15", "繊維・衣服・皮革", "estimate（JSNA 繊維製品と不一致）"),
-    ("mfg_wood_paper_printing", "C16T18", "木材・紙・印刷", "estimate（JSNA はパルプ・紙とその他に分かれる）"),
-    ("mfg_petroleum_coal", "C19", "石油・石炭製品", "identity"),
-    ("mfg_chemical", "C20_21", "化学・医薬品", "identity"),
-    ("mfg_rubber_plastic_nonmetal", "C22_23", "ゴム・プラスチック・窯業土石", "estimate"),
-    ("mfg_ceramics", "C23", "窯業・土石製品", "identity"),
-    ("mfg_primary_metal", "C24", "一次金属", "identity"),
-    ("mfg_metal_products", "C25", "金属製品", "identity"),
-    ("mfg_electronic_optical", "C26", "電子部品・コンピュータ・情報通信機器", "sum（JSNA 電子部品・デバイス＋情報・通信機器）"),
-    ("mfg_electrical", "C27", "電気機械", "identity"),
-    ("mfg_machinery", "C28", "はん用・生産用・業務用機械", "identity"),
-    ("mfg_transport_equipment", "C29_30", "輸送用機械", "identity"),
-    ("mfg_furniture_other_repair", "C31T33", "家具・その他・修理", "estimate"),
-    ("electricity_gas", "D", "電気・ガス・熱供給", "sum の片割れ（JSNA 電気・ガス・水道・廃棄物処理＝D＋E）"),
-    ("water_waste", "E", "水道・廃棄物処理", "sum の片割れ（JSNA 電気・ガス・水道・廃棄物処理＝D＋E）"),
-    ("construction", "F", "建設業", "identity"),
-    ("wholesale_retail", "G", "卸売・小売業", "identity"),
-    ("transport_postal", "H", "運輸・郵便業", "identity"),
-    ("accommodation_food", "I", "宿泊・飲食サービス業", "identity"),
-    ("ict", "J", "情報通信業", "identity"),
-    ("finance_insurance", "K", "金融・保険業", "identity"),
-    ("realestate", "L", "不動産業", "identity"),
-    ("professional", "M", "専門・科学技術サービス", "sum の片割れ（JSNA 専門・科学技術、業務支援＝M＋N）"),
-    ("admin_support", "N", "業務支援サービス", "sum の片割れ（JSNA 専門・科学技術、業務支援＝M＋N）"),
-    ("public_admin", "O", "公務", "identity"),
-    ("education", "P", "教育", "identity"),
-    ("health_social", "Q", "保健衛生・社会事業", "identity"),
-    ("arts_entertainment", "R", "芸術・娯楽", "内訳（JSNA その他のサービス＝R＋S＋T＋U）"),
-    ("other_service_activities", "S", "その他のサービス活動", "内訳（同上）"),
-    ("households", "T", "家計の雇用活動", "内訳（同上・日本は 0）"),
-    ("other_services", "RTU", "その他のサービス（R〜U）", "identity"),
-]
-_STAN_LABEL = {slug: name for slug, _c, name, _m in STAN_ACTIVITY}
-_STAN_ORDER = {slug: i for i, (slug, *_r) in enumerate(STAN_ACTIVITY)}
-
 # 制度部門（sna_sector／sna_sector_bs の dims）
 SNA_SECTOR = [("nfc", "非金融法人企業"), ("fin", "金融機関"), ("gg", "一般政府"), ("hh", "家計（個人企業を含む）"), ("npish", "対家計民間非営利団体"),
               ("row", "海外"), ("total", "一国計"), ("nfc_private", "非金融法人企業（民間）"), ("nfc_public", "非金融法人企業（公的）"),
@@ -135,10 +80,6 @@ _SECTOR_ORDER = {s: i for i, (s, _n) in enumerate(SNA_SECTOR)}
 
 _SNA_LABEL = {slug: name for slug, _lab, name, _p in SNA_ACTIVITY + SNA_ACTIVITY_S2_EXTRA}
 _SNA_ORDER = {slug: i for i, (slug, *_r) in enumerate(SNA_ACTIVITY + SNA_ACTIVITY_S2_EXTRA)}
-_SDBS_IND = {slug: name for slug, _c, name in SDBS_ACTIVITY}
-_SDBS_SIZE = {slug: name for slug, _c, name in SDBS_SIZE}
-_SDBS_ORDER = {slug: i for i, (slug, *_r) in enumerate(SDBS_ACTIVITY)}
-_SDBS_SIZE_ORDER = {slug: i for i, (slug, *_r) in enumerate(SDBS_SIZE)}
 
 
 # ---------------------------------------------------------------- QE（qe2020）：measure＝{item}_{variant} の直積（第 9 弾 発見層の variant 畳み）
@@ -223,10 +164,6 @@ def dim_label(position: str, slug: str, dataset: str = "") -> str:
     from stats.core.hojin_vocab import dim_label as _hojin
     if dataset == "sna_activity":
         return _SNA_LABEL.get(slug, slug)
-    if dataset == "sdbs":
-        return (_SDBS_IND if position == "industry" else _SDBS_SIZE).get(slug, slug)
-    if dataset == "stan":
-        return _STAN_LABEL.get(slug, slug)
     if dataset in ("sna_sector", "sna_sector_bs", "fof", "sna_fcs"):
         return _SECTOR_LABEL.get(slug, slug)
     if dataset in ("sna_gg", "sna_gg_bs"):
@@ -245,10 +182,6 @@ def dim_order(position: str, dataset: str = "") -> dict[str, int]:
     from stats.core.hojin_vocab import INDUSTRY_ORDER, SIZE_ORDER
     if dataset == "sna_activity":
         return _SNA_ORDER if position == "industry" else {}
-    if dataset == "sdbs":
-        return _SDBS_ORDER if position == "industry" else _SDBS_SIZE_ORDER
-    if dataset == "stan":
-        return _STAN_ORDER if position == "industry" else {}
     if dataset in ("sna_sector", "sna_sector_bs", "fof", "sna_fcs"):
         return _SECTOR_ORDER if position == "industry" else {}
     if dataset in ("sna_gg", "sna_gg_bs"):

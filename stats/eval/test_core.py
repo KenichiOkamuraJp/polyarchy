@@ -110,12 +110,12 @@ def main() -> int:
     th = reg.token_hits("固定資本減耗 雇用者報酬 純付加価値", dataset="sna2020")
     chk(th["固定資本減耗"] > 0 and th["雇用者報酬"] > 0 and th["純付加価値"] == 0, "S-1 0 件診断＝語ごとの単独該当数（純付加価値は本当に未収録＝0）")
     chk(reg.search("介護報酬 診療報酬")[1] == 0 and not any(reg.token_hits("介護報酬 診療報酬").values()), "S-1 本当に無い語は 0 件のまま（推測で返さない）")
-    # S-4 融合複合語＝英数字と和字の境界で分割（第 9 弾・2026-08-29：「実質GDP」scope=jp が 0 件で利用者が ESRI へ出た実ログ）
+    # S-4 融合複合語＝英数字と和字の境界で分割（第 9 弾・2026-08-29：「実質GDP」が 0 件で利用者が ESRI へ出た実ログ）
     chk(reg.tokenize("実質GDP") == ["実質", "GDP"] and reg.tokenize("GDPギャップ") == ["GDP", "ギャップ"]
         and reg.tokenize("e-Stat") == ["e-Stat"] and reg.tokenize("実質GDP 四半期") == ["実質", "GDP", "四半期"],
         "S-4 tokenize＝融合複合語を境界で分割・ASCII 内の記号（e-Stat）は分割しない")
-    chk(reg.search("実質GDP", scope="jp")[1] > 0 and any(s.series_id == "cao.qe2020.gdp_real.sa.q" for s in reg.search("実質GDP", scope="jp")[0]),
-        "S-4 「実質GDP」scope=jp が QE 実質系列に当たる（2026-08-28 実ログの 0 件を再現させない）")
+    chk(reg.search("実質GDP")[1] > 0 and any(s.series_id == "cao.qe2020.gdp_real.sa.q" for s in reg.search("実質GDP")[0]),
+        "S-4 「実質GDP」が QE 実質系列に当たる（2026-08-28 実ログの 0 件を再現させない）")
     chk(any(s.series_id == "boj.gap.output_gap.q" for s in reg.search("GDPギャップ")[0]),
         "S-4 「GDPギャップ」（内閣府の呼称）が日銀 需給ギャップに当たる")
     # 第 9 弾 発見層の畳み軸の一般化（2026-08-29）：variant 軸（qe2020）と freq 軸（cao_gap）
@@ -129,8 +129,8 @@ def main() -> int:
         and vf["series_count"] == len(vf["items"]),
         "variant カード＝id_pattern・items 語彙・series_count が整合")
     ds_seen = {s.dataset for s in vrows}
-    chk("sna2020" in ds_seen or "weo" in ds_seen or "wdi" in ds_seen,
-        "variant 畳みで qe2020 の独占が解け、年次 SNA・国際比較が top20 に戻る（劣化対策の目的）")
+    chk("sna2020" in ds_seen,
+        "variant 畳みで qe2020 の独占が解け、年次 SNA が top20 に戻る（劣化対策の目的）")
     frows, ffams, _ = reg.search_collapsed("GDPギャップ", limit=20)
     chk(any(s.series_id == "cao.cao_gap.gdp_gap.q" for s in frows)
         and not any(s.series_id in ("cao.cao_gap.gdp_gap.a", "cao.cao_gap.gdp_gap.fy") for s in frows),
@@ -145,9 +145,9 @@ def main() -> int:
     chk(any(s.series_id == "cao.qe2020.gdp_real_qoq.sa.q" for s in reg.search_collapsed("実質GDP前期比", limit=20)[0]),
         "variant 単独系列（gdp_real_qoq）は畳まれず行のまま")
     # S-5 英字の大小無視（2026-08-29 利用側指摘：年次 SNA の表題は「実質国内総生産」＝ローマ字 GDP は id の gdp にしか無い）
-    jp_rows = reg.search_collapsed("実質GDP", scope="jp", limit=20)[0]
+    jp_rows = reg.search_collapsed("実質GDP", limit=20)[0]
     chk(any(s.series_id == "cao.sna2020.gdp_real.fy" for s in jp_rows) and any(s.series_id == "cao.sna2020.gdp_real.a" for s in jp_rows),
-        "S-5 「実質GDP」scope=jp に年次 SNA 実質GDP本体（fy・a）が行で出る（casefold）")
+        "S-5 「実質GDP」に年次 SNA 実質GDP本体（fy・a）が行で出る（casefold）")
     chk(reg.search("gdpデフレーター")[1] > 0 and reg.search("GDPデフレーター")[1] == reg.search("gdpデフレーター")[1],
         "S-5 英字の大小で該当数が変わらない")
     chk(ff["series_count"] == len(ff["freqs"]) - 1 and any(x.get("kept_in_series") for x in ff["freqs"]),
@@ -435,26 +435,28 @@ def main() -> int:
     from stats.core.dataset_notes import GAP_ANALYSIS_NOTES
     chk("employment_assumption" in GAP_ANALYSIS_NOTES and "vs_oecd" in GAP_ANALYSIS_NOTES,
         "analysis_notes（boj.gap）＝潜在成長率の就業者前提・OECD 成長会計と並べるときの注意")
-    # scope（2026-08-23）：jp／intl の区別＝region_level で決まる・検索は jp が先・scope で絞れる
-    chk(reg.get("oecd.stan.value_added.mfg.a.cty").scope == "intl" and reg.get("mof.hojin.sales.allexfin-allsize.fy").scope == "jp"
-        and reg.get("soumu.chihozaisei.revenue_total.pref.fy").scope == "jp" if reg.get("soumu.chihozaisei.revenue_total.pref.fy") else True, "scope＝cty なら intl・それ以外（全国・都道府県）は jp")
-    rows_i, _t = reg.search("付加価値", scope="intl"); rows_j, _t2 = reg.search("付加価値", scope="jp")
-    chk(rows_i and all(x.scope == "intl" for x in rows_i) and rows_j and all(x.scope == "jp" for x in rows_j), "scope フィルタ（intl／jp）")
-    # 段 D-(1)（2026-08-23）：STAN の業種分類対応＝identity と宣言した slug は日本の値が JSNA 付表 2 と一致する（値ストアがあるときだけ）
-    from stats.core.dim_vocab import STAN_ACTIVITY, dim_label
+    # 範囲（2026-12-06・配布 B2）：統計参照DB は日本の公的統計だけ＝国際機関・外国政府の統計は海外統計DB（別のサービス）へ移した。
+    # 国別の地域の粒度（cty）・海外の機関・`scope`（jp／intl の区別）は持たない。STAN と JSNA の一致の検査は海外統計DB の test_core の側
+    from stats.core.dim_vocab import dim_label
+    from stats.core.licenses import LICENSES as _LICENSES
+    from stats.core.registry import ORG_NAMES, REGION_LEVELS
     from stats.core.values import ValueStore
     vs = ValueStore()
-    _ident_all = [slug for slug, _c, _n, m in STAN_ACTIVITY if m == "identity"]
-    need(f"oecd.stan.value_added.{_ident_all[0]}.a.cty")   # 値が無ければ下の検査は空回り＝SKIP として数える
-    ident = [slug for slug in _ident_all if vs.has_data(f"oecd.stan.value_added.{slug}.a.cty")]
-    bad = []
-    for slug in ident:
-        a = vs.lookup(f"oecd.stan.value_added.{slug}.a.cty", "2024", "JPN"); b = vs.lookup(f"cao.sna_activity.gdp.{slug}.a", "2024", "JP")
-        if a and b and abs(float(a.value) - float(b.value) * 1000) > 0.6:
-            bad.append(slug)
-    chk(not ident or not bad, f"段 D-(1) STAN identity 対応（{len(ident)} slug）＝日本の 2024 値が JSNA 付表 2 と一致{bad or ''}")
-    chk(dim_label("industry", "mfg_electronic_optical", "stan") == "電子部品・コンピュータ・情報通信機器" and dim_label("industry", "mfg_food", "sna_activity") == "食料品",
-        "dim_label は dataset ごとの語彙（stan／sna_activity）")
+    _abroad = ("imf", "oecd", "wb", "bls", "eurostat")
+    _left = [s.series_id for s in reg.series.values() if s.region_level == "cty" or s.org in _abroad or s.series_id.endswith(".cty")]
+    chk(not _left and "cty" not in REGION_LEVELS and not set(_abroad) & set(ORG_NAMES),
+        f"範囲＝国別の系列・海外の機関の系列が登録簿に無い（残り {len(_left)}）・地域の粒度と機関名の語彙にも無い")
+    try:
+        reg.search("付加価値", scope="jp"); _scope_refused = False
+    except TypeError:
+        _scope_refused = True
+    _p0 = reg.get("mof.hojin.sales.allexfin-allsize.fy").payload()
+    chk(_scope_refused and "scope" not in _p0 and all("scope" not in d_ for d_ in reg.catalog()),
+        "範囲＝`scope` の絞り込みと欄は無い（検索は受け付けない・系列の payload と目録の行に出ない）")
+    _accessor_types = {s.accessor.get("type", "") for s in reg.series.values()}
+    chk(not _accessor_types & {"oecd_sdmx", "imf_dm", "wb_api", "bls_api", "eurostat_api"} and not set(_abroad) & set(_LICENSES),
+        "範囲＝海外の取得元の型・海外の機関のライセンスの行が残っていない")
+    chk(dim_label("industry", "mfg_food", "sna_activity") == "食料品", "dim_label は dataset ごとの語彙（sna_activity）")
     # 段 3 品質メタ：断層表の機械適用（典拠＝原典注記・制度文書）
     def kinds(sid):
         return [(b["period"], b["kind"]) for b in reg.get(sid).breaks]
@@ -740,7 +742,7 @@ def main() -> int:
         and f({"type": "soumu_hakusho", "edition": "r03", "file": "s-128-4.csv"}) is None
         and f({"type": "mof_csv", "file": "other.csv"}) is None
         and f({"type": "boj_file", "url": "cache/boj/gap.xlsx"}) is None
-        and f({"type": "oecd_sdmx", "dataflow": "x"}) is None and f({"type": "estat_catalog_xlsx", "statInfId": "1"}) is None
+        and f({"type": "estat_catalog_xlsx", "statInfId": "1"}) is None
         and f({"type": "no_such_type", "url": "https://example.go.jp/x.xlsx"}) is None,
         "原票のリンク：欄が欠ける・ひな型のまま・http(s) でない・API・番号が替わる型・知らない型は出さない（推測しない）")
     # 値を持たない dataset（系列が全部 status=guide）は取込待ちに数えない（2026-12-03）＝再取込するものが無く、値の retrieved_at も付かない

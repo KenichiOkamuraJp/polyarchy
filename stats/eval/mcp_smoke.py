@@ -143,12 +143,19 @@ async def main() -> int:
             r = _payload(await session.call_tool("find_statistics", {"query": "混合所得", "dataset": "hojin"}))
             print(f"[3i] find_statistics 絞り込みで 0 件: matched={r.get('matched_tokens')} unfiltered={r.get('matched_tokens_unfiltered')}")
             ok &= (r.get("total") == 0 and (r.get("matched_tokens_unfiltered") or {}).get("混合所得", 0) > 0 and "絞り込みを外す" in (r.get("hint") or ""))
-            r = _payload(await session.call_tool("find_statistics", {"query": "付加価値", "scope": "intl"}))
-            r2 = _payload(await session.call_tool("find_statistics", {"query": "付加価値", "scope": "jp"}))
-            r3 = _payload(await session.call_tool("list_datasets", {"scope": "intl"}))
-            print(f"[3k] scope: intl={r.get('total')} jp={r2.get('total')} datasets(intl)={[d['dataset'] for d in r3.get('datasets') or []]}")
-            ok &= (all(x["scope"] == "intl" for x in r["series"]) and all(x["scope"] == "jp" for x in r2["series"]) and r["total"] + r2["total"] > 0
-                   and bool(r3.get("datasets")) and all(d["scope"] == "intl" for d in r3["datasets"]))
+            # [3k] 範囲（2026-12-06・配布 B2）：国際機関・外国政府の統計は海外統計DB（別のコネクタ）へ移した＝ここでは系列そのものが無い。
+            # 応答に scope の欄は無く、海外の系列 ID・機関を引かれたら「無い」と返して行き先を案内する（近い国内の系列を返さない）
+            r = _payload(await session.call_tool("find_statistics", {"query": "付加価値"}))
+            r2 = _payload(await session.call_tool("lookup_statistic", {"series_id": "oecd.stan.value_added.mfg.a.cty", "period": "2020", "region": "JPN"}))
+            r3 = _payload(await session.call_tool("find_statistics", {"query": "付加価値", "org": "oecd"}))
+            r4 = _payload(await session.call_tool("list_datasets", {}))
+            print(f"[3k] 範囲: 付加価値 total={r.get('total')} 海外の系列 ID→{r2.get('reason')} hint={str(r2.get('hint'))[-30:]} "
+                  f"org=oecd total={r3.get('total')} hint={str(r3.get('hint'))[-30:]} 目録の欄={sorted(k for k in r4 if k != 'datasets')}")
+            ok &= ((r.get("total") or 0) > 0 and all("scope" not in x and not x["series_id"].endswith(".cty") for x in r["series"])
+                   and r2.get("found") is False and r2.get("reason") == "unknown_series" and "海外統計DB" in (r2.get("hint") or "")
+                   and r3.get("total") == 0 and not r3.get("series") and "海外統計DB" in (r3.get("hint") or "")
+                   and "scopes" not in r4 and all("scope" not in d for d in r4.get("datasets") or [])
+                   and not any(d["org"] in ("imf", "oecd", "wb", "bls", "eurostat") for d in r4.get("datasets") or []))
             r = _payload(await session.call_tool("find_statistics", {"query": "営業余剰"}))
             fam = next((f for f in r.get("families") or [] if f.get("dataset") == "sna_activity"), None)
             bad = [d["slug"] for d in (fam or {}).get("dims", {}).get("industry", []) if d["slug"] == d["label"]]
@@ -157,7 +164,7 @@ async def main() -> int:
             # [3r] 原典の確認先（2026-11-09・導入団体の利用者の要望＝値を取った原票へ 1 クリックで行きたい）：
             # 出典の url は目次・案内のページが多い（SNA は版の目次）→ source.file_url＝値を取ったファイルそのもの。
             # 期によってファイルが違う（年版ごとの財務書類）なら file_urls＝[{url, periods}]。e-Stat の API の表は表の画面（＝url と同じ）。
-            # API で取る国際系列は出さない（開いて読める原票が無い）。パネルは表の中で一様なら sources の側に 1 回。
+            # パネルは表の中で一様なら sources の側に 1 回。
             def _src(x):
                 return x.get("source") or {}
             sna = "cao.sna_sector.final_consumption.gg.fy"
@@ -166,8 +173,6 @@ async def main() -> int:
             a3 = _payload(await session.call_tool("lookup_statistic", {"series_id": "mof.zaimu_shorui.cash_deposits.national.fy",
                                                                       "period": "FY2020..FY2022"}))
             a4 = _payload(await session.call_tool("lookup_statistic", {"series_id": "mof.hojin.sales.mfg-allsize.fy", "period": "FY2024"}))
-            a5 = _payload(await session.call_tool("lookup_statistic", {"series_id": "oecd.pdb.labour_productivity_level.a.cty",
-                                                                      "period": "2020", "region": "USA"}))
             a6 = _payload(await session.call_tool("lookup_statistic", {"series_id": "cao.mitoshi.cgpi_change.fy", "period": "FY2026"}))
             a7 = _payload(await session.call_tool("lookup_panel", {"series_ids": [sna, "cao.sna_sector.final_consumption.hh.fy"],
                                                                    "period": "FY2023"}))
@@ -176,7 +181,7 @@ async def main() -> int:
             psrc = a7.get("sources") or {}
             print(f"[3r] 原票のリンク: SNA={u1.rsplit('/', 1)[-1]}（範囲も同じ={u2 == u1}） "
                   f"年版ごと={[(x.get('url', '').rsplit('/', 1)[-1], x.get('periods')) for x in per_ed]} "
-                  f"e-Stat={_src(a4).get('file_url')} OECD={'file_url' in _src(a5) or 'file_urls' in _src(a5)} "
+                  f"e-Stat={_src(a4).get('file_url')} "
                   f"PDF={_src(a6).get('file_url', '').rsplit('/', 1)[-1]} "
                   f"パネル={sorted(v.get('file_url', '').rsplit('/', 1)[-1] for v in psrc.values())}")
             esri = "https://www.esri.cao.go.jp/jp/sna/data/data_list/kakuhou/files/"
@@ -184,7 +189,6 @@ async def main() -> int:
             ok &= ([x.get("periods") for x in per_ed] == [["FY2020"], ["FY2021"], ["FY2022"]]
                    and all(f"fy{x['periods'][0][2:]}" in x.get("url", "") for x in per_ed) and "file_url" not in _src(a3))
             ok &= (_src(a4).get("file_url") == "https://www.e-stat.go.jp/dbview?sid=0003060791" == _src(a4).get("url"))
-            ok &= bool(a5.get("found")) and bool(_src(a5).get("url")) and "file_url" not in _src(a5) and "file_urls" not in _src(a5)
             ok &= _src(a6).get("file_url", "").startswith("https://www5.cao.go.jp/keizai1/mitoshi/") and "#page=" in _src(a6).get("file_url", "")
             ok &= (len(psrc) == 2 and all(v.get("file_url", "").startswith(esri) for v in psrc.values())
                    and len({v.get("file_url") for v in psrc.values()}) == 2
@@ -200,11 +204,9 @@ async def main() -> int:
             # 読み替えはしない（「物価」→「物価・金融」を自動で当てない＝0 件と案内を返す）
             r = _payload(await session.call_tool("list_datasets", {"sector": "物価"}))
             r2 = _payload(await session.call_tool("list_datasets", {"sector": "物価・金融"}))
-            r3 = _payload(await session.call_tool("list_datasets", {"scope": "japan"}))
             print(f"[4c] list_datasets 語彙外: sector=物価 count={r.get('count')} hint={str(r.get('hint'))[:30]}"
-                  f"／物価・金融 count={r2.get('count')}／scope=japan hint={str(r3.get('hint'))[:20]}")
-            ok &= (r.get("count") == 0 and "物価・金融" in (r.get("hint") or "") and (r2.get("count") or 0) > 0
-                   and r3.get("count") == 0 and "intl" in (r3.get("hint") or ""))
+                  f"／物価・金融 count={r2.get('count')}")
+            ok &= r.get("count") == 0 and "物価・金融" in (r.get("hint") or "") and (r2.get("count") or 0) > 0
 
     rows = evalkit.read_capture(tmp_log)
     print(f"[5] 捕捉ログ: {len(rows)} 行（found=false の記録: {sum(1 for x in rows if x.get('found') is False)}）")

@@ -39,7 +39,7 @@ from stats.eval.find_quality import QUALITY_PATH
 PAIR_WINDOW = 10  # 検索→参照の連鎖とみなす後続イベント数
 SMOKE_QUERIES = {""}  # 完全一致で捨てる定型句——必要になったら足す
 SMOKE_SUBSTRINGS = ("存在しない", "テストクエリ")  # ゲート・スモークのテスト語（部分一致で捨てる）
-FACET_KEYS = ("scope", "freq", "dataset", "industry", "size", "org", "sector")
+FACET_KEYS = ("freq", "dataset", "industry", "size", "org", "sector")   # scope は 2026-12-06 に引数ごと外した＝古い捕捉ログの scope は問に写さない
 
 
 def load_events(paths: list[Path]) -> list[dict]:

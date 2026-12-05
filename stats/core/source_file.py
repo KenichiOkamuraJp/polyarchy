@@ -7,7 +7,7 @@
   写しの出どころは COPIED_FROM_INGEST に宣言する＝test_core が取込の定数と突き合わせる。
 - e-Stat の API で取る表（法人企業統計ほか）は決まったファイルの URL が無い＝**表の画面**（そこからダウンロードできる）を返す。
 - PDF は値の載った頁（`#page=N`）まで。
-- 出さない型は UNLINKED_TYPES に理由つき（API で取る国際系列・公表のたびにファイルの番号が替わる型）＝出典の `url` を使う。
+- 出さない型は UNLINKED_TYPES に理由つき（公表のたびにファイルの番号が替わる型・値を持たない型）＝出典の `url` を使う。
 - 推測しない：必要な欄が無い・ひな型が埋まっていない・http(s) でない・知らない型は None（壊れたリンクを返さない）。
 - 新しく取りに行かない＝鮮度は値と同じ（取得元がファイルを動かせば、次の再取込までは取込の時点の URL のまま）。
 - 出典の欄の形（`file_url`／`file_urls`＝`file_fields`）は共有ライブラリ `polyarchy_values.service`（2026-12-05 に切り出し）。URL の規則はここ。
@@ -52,11 +52,6 @@ COPIED_FROM_INGEST: dict[tuple[str, str], str] = {
 
 # 原票のリンクを出さない型（理由つき）。登録済みの型は、ここか下の _RULES のどちらか一方に載る（test_core が検査）
 UNLINKED_TYPES: dict[str, str] = {
-    "oecd_sdmx": "API（OECD SDMX）で取る＝利用者が開いて読める原票のファイルが無い",
-    "imf_dm": "API（IMF DataMapper）で取る",
-    "wb_api": "API（世界銀行）で取る",
-    "bls_api": "API（BLS）で取る",
-    "eurostat_api": "API（Eurostat）で取る",
     "estat_catalog_xlsx": "公表のたびに e-Stat のファイルの番号（statInfId）が替わり、古い番号は開けなくなる（2026-11-09 に確認）",
     "pdf_table": "値を持たない（status=guide の系列だけ）",
 }

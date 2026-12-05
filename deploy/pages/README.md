@@ -13,6 +13,7 @@ e-Stat API クレジット文・サポート連絡先）** の原稿。箱（EC2
 | `companies.html` | `/companies` | companies（企業情報DB）のドキュメント：接続方法・ツール・利用例 3 つ・**EDINET の出典と加工の明記（PDL1.0）**・値の見方（連結／単体・売上高が無い会社・遡及修正・会計基準の併記）。**箱で companies を有効にしてから公開する**（先に出すと案内だけが先行する） |
 | `deliberations.html` | `/deliberations` | deliberations（審議会議事録DB）のドキュメント：接続方法・ツール 2 本・利用例 3 つ・結果の見方（区分・発言の型・提出者の根拠）・収録範囲・**取得元と利用条件（PDL1.0／第三者の著作物）**。**箱で deliberations を有効にしてから公開する**（2026-10-04 staging で有効化の後に移した） |
 | `stats.html` | `/stats` | stats（統計参照DB）のドキュメント：接続方法・ツール・**利用例 3 つ**・**e-Stat API クレジット文**・license の見方・取得元一覧 |
+| `intlstats.html` | `/intlstats` | intlstats（海外統計DB）のドキュメント：範囲（国際機関・外国政府の統計。日本の公的統計は stats）・接続方法・ツール（国の指定が必須）・**利用例 3 つ**・値の見方・取得元一覧（IMF・OECD・世界銀行・米 BLS・Eurostat の利用条件と、BLS の API 規約が求める一文）。**原稿は 2026-12-06 に追加＝Pages に出すのは、統計参照DB から海外の系列を外す配布が箱に入ってから**（それまで stats のページは今の公開版のまま＝両方を同時に出す） |
 | `recommendations.html` | `/recommendations` | recommendations（政策主張DB）のドキュメント：接続方法・ツールの引数と返り値・収録範囲（発行体別文書数・分野タグ 21 分類・帰属の注意）・**利用例 5 つ**・結果の見方・収集する情報・制限・サポート（2026-08-19 claims セッションで作成・2026-08-27 改名） |
 | `icons/polyarchy-<サービス>.png`・`.svg` | `/icons/…` | サービスごとのアイコン（512px・同じ印で地色だけ違う）。コネクタのディレクトリの掲載でアイコンの URL に使う（入口の規則で `/mcp` 以外を遮断しているため、サーバのホストからファビコンは取れない＝公開ページに置く・2026-10-10）。★掲載に使っている間は URL を変えない |
 | `claims.html` | `/claims` | 旧 URL の転送スタブ（改名 claims → recommendations・2026-08-27）。`/recommendations` へ meta refresh |

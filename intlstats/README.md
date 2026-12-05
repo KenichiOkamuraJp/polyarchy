@@ -1,7 +1,7 @@
 # intlstats — 海外統計DB
 
-> **状態：正典（このモジュールの入口）。** 2026-12-05 起案。**現状＝統計参照DB にあった海外の系列と値・評価問・取込が入った（同日）。箱で有効にするのは運営者の準備の後**。
-> 統計参照DB の側から同じ系列を外すのは次の配布（[開発計画](../docs/海外統計DB_開発計画.md) §10・進捗は[残タスク](../docs/残タスク.md)）。
+> **状態：正典（このモジュールの入口）。** 2026-12-05 起案。**現状＝統計参照DB にあった海外の系列と値・評価問・取込が入り（同日）、統計参照DB の側からは外した（2026-12-06）＝海外の系列の持ち主はこのサービスだけ**。
+> 経緯＝[開発計画](../docs/海外統計DB_開発計画.md) §10・箱への配布の進捗は[残タスク](../docs/残タスク.md)。公開ページ＝`https://docs.polyarchy.net/intlstats`（原稿 `deploy/pages/intlstats.html`）。
 
 国際機関・外国政府が定義・公表した統計の値を、**公表どおりの文字列で**返す参照専用のサービス。日本の公的統計は[統計参照DB](../stats/README.md)の範囲。
 
@@ -14,7 +14,7 @@
 ## ツール（統計参照DB と同じ 5 つの名前・同じ形）
 
 `list_datasets`・`find_statistics`・`lookup_statistic`・`lookup_panel`・`list_sources`。本体は共有ライブラリ `polyarchy_values`。
-統計参照DB との違い＝`scope` の引数が無い（全部が海外）・`region` が必須。部門（`sector`）は統計参照DB と同じ語彙で、国内で対応する統計と同じ部門を付ける（例 構造的企業統計→企業・財政モニター→財政）。
+統計参照DB との違い＝`region` が必須（統計参照DB は省くと全国）。部門（`sector`）は統計参照DB と同じ語彙で、国内で対応する統計と同じ部門を付ける（例 構造的企業統計→企業・財政モニター→財政）。
 定義の記録は `polyarchy_common/tests/tool_definitions/intlstats.json`。
 
 ## 構成
@@ -28,9 +28,10 @@
 | `eval/` | `mcp_smoke`・`test_core`・`exact_match`・`find_quality` |
 | `data/registry/`・`data/eval/` | 登録簿（git で追跡する生成物）と評価セット。`data/values/`・`data/cache/`・`data/query_log/` は git 外（値は S3 `data/intlstats/` が原本） |
 | `docs/共通契約.md` | 全体との契約（名前・配信・契約値） |
+| `docs/再配布条件.md` | 取得元ごとの再配布・商用利用の条件（規約の原文の確認の結果＝`core/licenses.py` の根拠） |
 
 ## 取得の作法
 
-統計参照DB と同じ（[stats/README](../stats/README.md)「取得の作法」）＝UA は curl 相当・JS チャレンジ・ログイン・レート制限は突破しない。★ OECD の SDMX は 1 時間 60 ダウンロード（解除の手段なし）＝OECD の dataset をいちどに全部取り直さない（`refresh --dataset` で分ける）。米国 BLS の API（キーなし）は 1 日 25 リクエスト。再配布条件は機関ごと（`core/licenses.py`）。
+統計参照DB と同じ（[stats/README](../stats/README.md)「取得の作法」）＝UA は curl 相当・JS チャレンジ・ログイン・レート制限は突破しない。★ OECD の SDMX は 1 時間 60 ダウンロード（解除の手段なし）＝OECD の dataset をいちどに全部取り直さない（`refresh --dataset` で分ける）。米国 BLS の API（キーなし）は 1 日 25 リクエスト。再配布条件は機関ごと（`core/licenses.py`・根拠は [docs/再配布条件.md](docs/再配布条件.md)）。
 
 ローカルで使うなら `.mcp.json.example` を `.mcp.json` に複製して `<PYTHON>`・`<REPO>` を書き換える。実行と地雷は [CLAUDE.md](CLAUDE.md)。

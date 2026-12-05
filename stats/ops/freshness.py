@@ -5,13 +5,13 @@ freshness＝取得元に新しいデータが出たかの**存否確認**（読�
 - ファイル系（ESRI・日銀・社人研・財務省・総務省 等）＝HTTP HEAD の `Last-Modified`/`ETag` を
   前回値（stats/data/cache/freshness.json・git 外）と比較＝「原本が更新された可能性」を検知。
 - API 系＝e-Stat：getMetaInfo の TIME 最大コードを収録 last_period と比較（要 ESTAT_APP_ID）。
-  IMF DataMapper／世銀：最新 period を取得して比較。OECD：lastNObservations=1 で最新 period。
+  （国際機関・外国政府の取得元の探り方は海外統計DB の `intlstats/ops/freshness.py`＝2026-12-06 に統計参照DB から外した）
 - 判定は保守的：分からないものは changed=None で正直に返す。行の status＝ok／error（probe 失敗・解析失敗・
   unsupported）／config_missing（e-Stat の appId なし）／excluded（EXCLUDED_TYPES＝理由つきで自動確認の対象外）。
   失敗の数え方は status で行う（note の文言で判定しない＝2026-10-09）。
 - changed は「前回の確認からの差分」＝日次で回すと翌日には消える。取り込まれずに溜まっている分は **pending**
   （取込待ち）で見る＝変化を検知した日（pending_since）を状態に残し、その日以降に取り込まれる（その dataset の値の
-  retrieved_at が追いつく）まで消さない。収録と取得元を直接比べる型（QE・見通し・総務省の次版・国際機関の最新年）は
+  retrieved_at が追いつく）まで消さない。収録と取得元を直接比べる型（QE・見通し・総務省の次版）は
   今の比較がそのまま pending（2026-10-06・運用側からの依頼）。系列が全部 status=guide の dataset（値を持たない）は、再取込する
   ものが無いので pending に数えない（2026-12-03）＝changed の日に「案内の見直し」の注記を添えて出すだけ。
 
@@ -24,7 +24,6 @@ freshness＝取得元に新しいデータが出たかの**存否確認**（読�
 終了コード：0=変化なし／1=更新あり（取込待ちを含む）／2=probe 失敗あり（更新ありが混在すれば 1 を優先）。
 次の一手＝差分更新（設計 §4b）：該当 `python -m stats.ingest.<module> --all` → ゲート 3 本 → コミット。
 """
-import urllib.request
 from collections import defaultdict
 from datetime import datetime
 from typing import Optional
@@ -43,7 +42,7 @@ log = get_logger("polyarchy.stats.ops")
 STATE_PATH = CACHE_DIR / "freshness.json"
 TIMEOUT = 60
 # 収録と取得元を直接比べる型（状態ファイルの差分ではない）＝pending は今の比較だけで決める
-STATELESS_KINDS = ("qe", "mitoshi", "soumu_next", "imf", "wb", "oecd")
+STATELESS_KINDS = ("qe", "mitoshi", "soumu_next")
 # 自動の更新確認・再取込（stats.ops.refresh）から理由つきで外す accessor.type。ここに無い registered の type は、
 # refresh.TYPE_TO_MODULE と build_probes の両方に配線する（test_core が網羅を検査する＝取得元を足して配線を忘れると落ちる）。
 EXCLUDED_TYPES = {
@@ -81,7 +80,7 @@ def get_json(url: str) -> Optional[dict]:
 # 方針：確認対象の URL は各 ingest モジュールの定数から組む（複製しない）。
 
 def build_probes(registry: Registry) -> dict:
-    """{dataset_key: {"kind": "head"|"estat"|"imf"|"wb"|"oecd"|"soumu_next", ...}} を系列から導出。"""
+    """{dataset_key: {"kind": "head"|"estat"|"qe"|"soumu_next"|…, ...}} を系列から導出。"""
     from stats.ingest import boj_flat, esri, mof, mof_zaisei, soumu_hakusho
     probes: dict = {}
     for s in registry.series.values():
@@ -111,14 +110,6 @@ def build_probes(registry: Registry) -> dict:
         elif t == "boj_mtshtml":
             from stats.ingest.boj_mtshtml import BASE as MTS_BASE
             p["kind"] = "head"; p["urls"].add(MTS_BASE + str(a.get("page", "")))
-        elif t == "bls_api":
-            # BLS API v1＝当年 1 リクエストで最新期を見る（日次 25 リクエスト枠を消費＝dataset 単位で 1 回）
-            p["kind"] = "bls"; p.setdefault("codes", set()).add(str(a.get("series", "")))
-        elif t == "eurostat_api":
-            # dataset ごとに公表の鮮度が違う（HICP は止まり・失業率は現行＝2026-08-29 実測）＝全 dataset を見る。
-            # クエリは ingest と同じ組み立て（eurostat.API＋seed の params・geo の先頭 1 国）＝URL を複製しない
-            p["kind"] = "eurostat"
-            p.setdefault("queries", {})[str(a.get("dataset", ""))] = (dict(a.get("params") or {}), (a.get("geo") or ["DE"])[0])
         elif t == "boj_flat":
             p["kind"] = "head"; p["urls"].add(boj_flat.BASE + str(a.get("zip", "")))
         elif t == "mof_csv":
@@ -164,12 +155,6 @@ def build_probes(registry: Registry) -> dict:
             p["kind"] = "estat"
             ids = {str(a.get("statsDataId", ""))} | {str(x.get("statsDataId", "")) for x in (a.get("parts") or [])}
             p.setdefault("statsDataIds", set()).update(x for x in ids if x)
-        elif t == "imf_dm":
-            p["kind"] = "imf"; p.setdefault("indicators", set()).add(str(a.get("indicator", "")))
-        elif t == "wb_api":
-            p["kind"] = "wb"; p.setdefault("indicators", set()).add(str(a.get("indicator", "")))
-        elif t == "oecd_sdmx":
-            p["kind"] = "oecd"; p.setdefault("flows", set()).add(str(a.get("dataflow", "")))
         elif t == "soumu_hakusho":
             p["kind"] = "soumu_next"
         elif t in EXCLUDED_TYPES:
@@ -222,45 +207,6 @@ def run_probe(key: str, p: dict, state: dict) -> dict:
             row["signal"] = f"最新 {latest['edition']}（{latest['label']}）／収録 {cur}"
             if row["changed"]:
                 row["note"] = "適用は python -m stats.ops.qe_update --apply（refresh からは自動適用）"
-    elif p["kind"] == "bls":
-        # 当年ウィンドウ 1 リクエストで最新期（BLS API v1・キー不要）。state 比較で差分判定。
-        import json as _json
-        import urllib.request as _rq
-        try:
-            code = sorted(p.get("codes", {""}))[0]
-            req = _rq.Request("https://api.bls.gov/publicAPI/v1/timeseries/data/", method="POST",
-                              data=_json.dumps({"seriesid": [code], "startyear": datetime.now().strftime("%Y"),
-                                                "endyear": datetime.now().strftime("%Y")}).encode(),
-                              headers={"Content-Type": "application/json", "User-Agent": UA})
-            with _rq.urlopen(req, timeout=TIMEOUT) as r:
-                d = _json.loads(r.read())
-            data = d.get("Results", {}).get("series", [{}])[0].get("data", [])
-            latest = max((f"{x['year']}-{x['period'][1:]}" for x in data if x.get("period", "").startswith("M")), default="")
-            row["signal"] = f"最新 {latest}（{code}）"
-            row["changed"] = (prev.get("signal") != row["signal"]) if prev.get("signal") else None
-            state[key] = {"signal": row["signal"], "checked_at": datetime.now().isoformat(timespec="seconds")}
-            if row["changed"] is None:
-                row["note"] = "初回記録（次回から差分判定）"
-        except Exception as e:  # noqa: BLE001
-            _fail(row, f"probe 失敗: {e}")
-    elif p["kind"] == "eurostat":
-        import urllib.parse as _up
-
-        from stats.ingest.eurostat import API as EUROSTAT_API
-        try:
-            sigs = []
-            for ds, (params, geo) in sorted(p.get("queries", {}).items()):
-                q = [("format", "JSON"), ("lang", "en"), ("lastTimePeriod", "1"), ("geo", geo)] + sorted((k, str(v)) for k, v in params.items())
-                d = get_json(EUROSTAT_API + ds + "?" + _up.urlencode(q))
-                latest = max(d["dimension"]["time"]["category"]["index"].keys()) if d else ""
-                sigs.append(f"最新 {latest}（{ds}）")
-            row["signal"] = " / ".join(sigs)
-            row["changed"] = (prev.get("signal") != row["signal"]) if prev.get("signal") else None
-            state[key] = {"signal": row["signal"], "checked_at": datetime.now().isoformat(timespec="seconds")}
-            if row["changed"] is None:
-                row["note"] = "初回記録（次回から差分判定）"
-        except Exception as e:  # noqa: BLE001
-            _fail(row, f"probe 失敗: {e}")
     elif p["kind"] == "estat_catalog":
         from stats.ingest.shokugyo import discover as _sk_discover
         try:
@@ -321,40 +267,6 @@ def run_probe(key: str, p: dict, state: dict) -> dict:
             state[key] = {"signal": row["signal"], "checked_at": datetime.now().isoformat(timespec="seconds")}
             if row["changed"] is None:
                 row["note"] = "初回記録（次回から差分判定）"
-    elif p["kind"] == "imf":
-        from stats.ingest.intl import IMF_BASE
-        years = []
-        for ind in sorted(p.get("indicators", set())):
-            d = get_json(IMF_BASE + ind)
-            try:
-                jp = d["values"][ind]["JPN"]
-                years.append(max(jp.keys()))
-            except Exception:  # noqa: BLE001
-                _fail(row, f"IMF 解析失敗（{ind}）")
-        if years:
-            row["signal"] = f"最新 {max(years)}"  # changed 判定は main の「収録との比較」で行う
-    elif p["kind"] == "wb":
-        from stats.ingest.intl import WB_BASE
-        for ind in sorted(p.get("indicators", set()))[:1]:
-            d = get_json(WB_BASE.format(iso3="JPN", ind=ind).replace("per_page=200", "per_page=1") + "&mrnev=1")
-            try:
-                row["signal"] = f"最新 {d[1][0]['date']}"
-            except Exception:  # noqa: BLE001
-                _fail(row, f"世銀 解析失敗（{ind}）")
-    elif p["kind"] == "oecd":
-        from stats.ingest.intl import OECD_BASE
-        import csv as _csv, io as _io
-        year = datetime.now().year
-        for flow in sorted(p.get("flows", set()))[:1]:
-            url = f"{OECD_BASE}{flow}/all?startPeriod={year - 2}&format=csvfilewithlabels"
-            try:
-                req = urllib.request.Request(url, headers={"User-Agent": UA})
-                with urllib.request.urlopen(req, timeout=TIMEOUT * 3) as r:
-                    rows_ = list(_csv.DictReader(_io.StringIO(r.read().decode("utf-8"))))
-                periods = [x.get("TIME_PERIOD", "") for x in rows_ if x.get("REF_AREA") == "JPN"] or                           [x.get("TIME_PERIOD", "") for x in rows_]
-                row["signal"] = f"最新 {max(periods)}" if periods else ""
-            except Exception as e:  # noqa: BLE001
-                _fail(row, f"OECD 解析失敗（{e}）")
     elif p["kind"] == "soumu_next":
         from stats.ingest.soumu_hakusho import BASE, EDITIONS
         prefix, year = EDITIONS[0]

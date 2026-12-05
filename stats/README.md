@@ -4,6 +4,8 @@
 
 「主張（recommendations）↔ 事実（統計）」の突き合わせを可能にする、**値の厳密参照**サービス（長期開発計画 §3 #6・§7 ※）。
 ベクトルDBではなく2層：**発見層**（どんな統計系列があるか＝メタデータ検索）＋**参照層**（値の完全一致参照。無ければ「ない」）。
+**範囲は日本の公的統計**（国・自治体・日本銀行ほか）。国際機関・外国政府の統計（IMF・OECD・世界銀行・米 BLS・Eurostat）は
+2026-12-06 に海外統計DB（[intlstats/README.md](../intlstats/README.md)）へ移した＝ここでは引けない（引かれたら「ない」と返し、海外統計DB を案内する）。
 
 - 作業規約（何を読み・何を読まないか）：[CLAUDE.md](CLAUDE.md)
 - データ拡充の順序：[docs/データ拡充計画.md](docs/データ拡充計画.md)
@@ -30,7 +32,6 @@ python -m stats.ingest.seed_registry                 # レジストリ生成（�
 python -m stats.ingest.estat --all                   # e-Stat 取込（要 ESTAT_APP_ID＝stats/.env か env）
 python -m stats.ingest.esri --all                    # 内閣府 SNA xlsx・QE CSV
 python -m stats.ingest.boj_file --all                # 日銀 gap.xlsx
-python -m stats.ingest.intl --all                    # 国際比較（IMF DataMapper・OECD SDMX・世銀）
 python -m stats.ingest.mof --all                     # 財務省 国債金利 CSV
 python -m stats.ingest.boj_flat --all                # 日銀 フラットファイル（国際収支・対外資産負債・資金循環）
 python -m stats.ingest.mof_zaisei --all              # 財務省 財政統計 Excel
@@ -63,7 +64,7 @@ stats/
 ├── core/
 │   ├── paths.py         データ置き場の唯一の定義（DATA_DIR・REGISTRY_PATH・VALUES_DIR・CACHE_DIR・EVAL_DIR・QUERY_LOG_PATH＝env STATS_QUERY_LOG）
 │   ├── registry.py      統計系列レジストリ（Series / Registry＝共有ライブラリ polyarchy_values の型を継ぎ、stats の語彙〔部門・機関名・地域の粒度・
-│   │                    dataset の注記・scope〕と並びの規則を宣言。検証・発見層の検索・目録の実体は polyarchy_values/registry.py）
+│   │                    dataset の注記〕と並びの規則を宣言。検証・発見層の検索・目録の実体は polyarchy_values/registry.py）
 │   ├── periods.py       期間表記の厳密解釈（実体は polyarchy_values/periods.py）＋取得元時間コードの決定論変換（CONVERTERS）・和暦→西暦（from_wareki_fy/from_wareki_date）
 │   ├── values.py        値ストア（data/values/<series_id>.jsonl・完全一致 lookup。実体は polyarchy_values/values.py・置き場と地域の既定値 JP をここで束ねる）
 │   ├── licenses.py      再配布・商用利用条件の表（PDL・LICENSES・license_for＝取得経路で決める）
@@ -82,12 +83,10 @@ stats/
 │   ├── soumu_tokitsu.py 総務省 統一的な基準による財務書類 都道府県 Excel（科目は字下げの道筋で特定）
 │   ├── cao_infra.py     内閣府 社会資本ストック推計 Excel（全国＝2 段見出し・都道府県＝短い県名→JIS）
 │   ├── soumu_hakusho.py 総務省 地方財政白書 資料編 CSV（地方財政計画・版を重ねる）
-│   ├── intl.py          IMF DataMapper／OECD SDMX／世界銀行 API（ISO3・IMF は版年以降 kind=projection）
 │   ├── boj_mtshtml.py   日銀 主要時系列統計データ表（HTML）      cao_gap.py  内閣府 GDP ギャップ・潜在成長率
 │   ├── cao_mitoshi.py   内閣府 政府経済見通し（PDF・kind=projection）
 │   ├── cao_spacebud.py  内閣府 宇宙関係予算（府省別の表・PDF・資料ごとの列の並びは LAYOUTS）
 │   ├── maikin.py        毎月勤労統計 長期時系列（e-Stat ファイル提供 CSV）      shokugyo.py  一般職業紹介状況（e-Stat カタログ → xlsx）
-│   ├── bls.py           米 BLS Public Data API v1      eurostat.py  Eurostat 配信 API（JSON-stat）
 │   ├── pdf_hakusho.py   中小企業白書 付属統計資料 PDF（開業率・廃業率）
 │   └── pdf_shunto.py    経団連 春季妥結 PDF（決定論パーサ・現在は status=guide で既定対象なし）
 ├── serving/mcp_server.py MCP サーバ（ツールの定義・サーバの説明・stats 固有の文言と案内。発見層・参照層・fail-closed・理由コードの本体は

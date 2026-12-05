@@ -61,7 +61,6 @@ _BY_DATASET = {
     "zaisei": "flow", "chihozaisei": "flow", "chihokeikaku": "flow", "shaho": "flow", "shaho_fin": "flow", "hakusho_sme": "flow",
     "cpi2020": "flow", "cpi2025": "flow", "cgpi": "flow", "fx": "flow", "bop": "flow", "jgb": "flow",
     "shokugyo": "flow", "roudou_emp": "flow",
-    "pdb": "flow", "stan": "flow", "earnings": "flow",
 }
 
 # 同じ dataset に残高とフローが混在するもの＝measure で決める（返り値 None＝未宣言）
@@ -82,12 +81,6 @@ def _by_measure(dataset: str, measure: str, freq: str) -> Optional[str]:
         return None if measure == "parttime_workers" else "flow"
     if dataset == "rates":
         return {"call_on_avg": "flow", "basic_loan_rate": "end"}.get(measure)  # 月平均／月末（表題）
-    if dataset == "weo":
-        return None if measure in ("gov_debt_gdp", "population") else "flow"  # 債務残高の時点・人口の推計時点は国で違い得る
-    if dataset == "wdi":
-        return None if measure == "population" else "flow"  # 年央推計
-    if dataset == "sdbs":
-        return None if measure == "enterprises" else "flow"
     if dataset == "zaimu_shorui":
         # 国の財務書類（第 12 弾 第 3 便）：貸借対照表＝年度末（3 月 31 日）・増減計算書の期末＝年度末・期首（前年度末）は期の表記と時点がずれる＝宣言しない
         if measure == "nw_opening":
@@ -101,17 +94,14 @@ def _by_measure(dataset: str, measure: str, freq: str) -> Optional[str]:
     if dataset in ("infra_stock", "infra_stock_pref"):
         # 社会資本ストック推計（第 12 弾 第 6 便）：投資額は期中。ストックの時点（年度内のどの時点か）は原表に明記が無い＝宣言しない
         return "flow" if measure in ("nominal_investment", "real_investment") else None
-    if dataset in ("us", "eu"):
-        return None if measure == "unemployment_rate" else "flow"
     return None
 
 
 # 宣言しない dataset（理由）。ここに無く、_BY_DATASET にも _by_measure にも無い dataset は test_core が FAIL にする
 UNDECLARED_DATASETS = {
     "roudou": "労働力調査は月末 1 週間の就業状態＝『月（期中）』とも『月末』とも言い切れない",
-    "fm": "IMF Fiscal Monitor の債務残高の時点（暦年末／会計年度末）は国で違い得る",
 }
-_MEASURE_RULE_DATASETS = ("hojin", "fof", "sna2020", "maikin", "rates", "weo", "wdi", "sdbs", "us", "eu", "zaimu_shorui", "tokitsu", "infra_stock", "infra_stock_pref")
+_MEASURE_RULE_DATASETS = ("hojin", "fof", "sna2020", "maikin", "rates", "zaimu_shorui", "tokitsu", "infra_stock", "infra_stock_pref")
 
 
 def basis_of(dataset: str, measure: str, freq: str) -> Optional[str]:

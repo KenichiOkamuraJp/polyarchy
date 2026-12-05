@@ -298,7 +298,7 @@ class Registry:
         ① dims の集計度（業種・規模とも全体＝先、細分ほど後。第 6 弾で系列が 1,000 超になっても全体系列が押し出されないため。
            同じ dataset に全体/細分の区別が無い dims は影響しない）
         ② query が表題・measure・系列IDに当たるもの → notes/表名だけに当たるもの
-        ③ 旧基準の dataset（superseded 系列を含む）は後 ④ コーパスが足す並び（_rank_extra＝統計参照DB は国内が国際比較より先）
+        ③ 旧基準の dataset（superseded 系列を含む）は後 ④ コーパスが足す並び（_rank_extra）
         ⑤ series_id。industry/size は dims `<業種>-<規模>` の各トークンへの完全一致フィルタ。**extra＝コーパスが足す絞り込み
         （EXTRA_FACETS に宣言した名前だけ＝ほかは TypeError）。"""
         unknown = set(extra) - set(self.EXTRA_FACETS)

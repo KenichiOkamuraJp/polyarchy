@@ -17,10 +17,11 @@ Polyarchy はサービス全体の名前。実体は**コーパス（文書ジ�
 - ツール 3 本＝`search_policy_docs`／`sweep_policy_docs`（団体横断の多段検索＝団体別 fan-out・集約型は健全な棄却）／`list_orgs`
 
 **統計参照DB `stats`**（[stats/README.md](stats/README.md)・公開 `https://docs.polyarchy.net/stats`）
-- 日本の公的統計（GDP・QE・需給ギャップ・物価・賃金・労働・財政・資金循環・人口・法人企業統計 業種×規模 等）と
-  国際機関統計（IMF／OECD／世銀）の**値の厳密参照**＝公表どおりの文字列を出典付きで返し、無ければ「ない」と返す（近似・補間はしない）
+- 日本の公的統計（GDP・QE・需給ギャップ・物価・賃金・労働・財政・資金循環・人口・法人企業統計 業種×規模 等）の
+  **値の厳密参照**＝公表どおりの文字列を出典付きで返し、無ければ「ない」と返す（近似・補間はしない）
 - 2 層＝発見層（`list_datasets`／`find_statistics`／`list_sources`）と参照層（`lookup_statistic`／`lookup_panel`）＝ツール 5 本
 - 各値に再配布・商用利用条件（◎／○／△・`status=guide`）を付す（[stats/docs/再配布条件.md](stats/docs/再配布条件.md)）
+- 国際機関・外国政府の統計は範囲の外＝海外統計DB（[intlstats/README.md](intlstats/README.md)）
 
 **企業情報DB `companies`**（[companies/CLAUDE.md](companies/CLAUDE.md)・[計画](companies/docs/開発計画.md)・公開 `https://docs.polyarchy.net/companies`〔箱で有効化後〕）
 - 有価証券報告書（EDINET・金融庁・PDL1.0）の「主要な経営指標等の推移」と従業員の状況を、提出会社 約 4,100 社×5 期で**値の厳密参照**＝XBRL の文字列のまま出典付きで返す
@@ -55,7 +56,7 @@ polyarchy/
 │   ├── eval/             評価セット運用・回帰ゲート・スモークテスト
 │   └── data/             PDF・catalog・eval・捕捉ログ（大物は S3 管理・git 外）
 ├── stats/                統計参照DB — 主張↔事実の突き合わせ。ベクトルではなく発見層（目録・系列検索）＋厳密参照層（値の完全一致）。core/ingest/serving/eval/ops/docs（仕組みは polyarchy_values・ここは語彙と取得元に固有の規則）
-├── intlstats/            海外統計DB（国際機関・外国政府の統計の値の厳密参照。2026-12-05 配線・opt-in＝ENABLE_INTLSTATS_APP。国際機関と米国・EU の統計機関の系列＝統計参照DB から移している途中〔進捗は残タスク〕。仕組みは polyarchy_values・ここは語彙と国コードの規則・取得元ごとの取込。core/ingest/ops/serving/eval/docs）
+├── intlstats/            海外統計DB（国際機関・外国政府の統計の値の厳密参照。2026-12-05 配線・opt-in＝ENABLE_INTLSTATS_APP。国際機関と米国・EU の統計機関の系列＝統計参照DB から移した〔箱への配布の進捗は残タスク〕。仕組みは polyarchy_values・ここは語彙と国コードの規則・取得元ごとの取込。core/ingest/ops/serving/eval/docs）
 ├── deliberations/        審議会議事録DB（2026-10-04 配線・opt-in＝ENABLE_DELIBERATIONS_APP。docs/＝再配布条件・収録範囲。原文・中間物・索引は data/＝git 外）
 ├── deploy/               AWS 構成（Terraform / bootstrap / systemd / Cloudflare / 運用手順）— 全サービス共通
 ├── ops/usage/            週次利用レポートの集計の出力先（weekly.jsonl＝数字のみ。実利用の数字なので git 外。生成は `python -m polyarchy_common.usage_report`）
@@ -93,7 +94,7 @@ polyarchy/
 |---|---|---|---|
 | **総論**（何を・なぜ・次に何を） | [用語と役割](docs/用語と役割.md)＝文書共通の定義（役割・段階・用語はここだけ）／[残タスク](docs/残タスク.md)＝これからやることと対応履歴 | [長期開発計画](docs/長期開発計画.md)＝コーパス連邦・分割原理・拡張順序／[審議会議事録DB 開発計画](docs/審議会議事録DB_開発計画.md)＝2 つ目の文書検索コーパスの設計と検討経緯（2026-10-02）（M0 の記録＝[所見](deliberations/eval/M0_所見.md)・[確認シート](deliberations/eval/確認シート.md)）・審議会議事録DB の [第 4 便の計画](deliberations/docs/第4便_計画.md)（2026-11-14）・[第 5 便の計画](deliberations/docs/第5便_計画.md)（2026-12-04）・[再配布条件](deliberations/docs/再配布条件.md)・[収録範囲](deliberations/docs/収録範囲.md)（正典）／[開発環境方針](docs/開発環境方針.md)＝PoC 維持と並行開発の規約／[文書管理ルール](docs/文書管理ルール.md)＝4 分類・地図・正典 1 箇所の規則（他プロジェクトへ持ち出し可） | [リファクタリング所見 2026-08-19](docs/リファクタリング所見_2026-08-19.md)＝配置の読み替え表 |
 | **開発計画・評価**（品質をどう測り育てるか） | [評価設計と改善計画](docs/評価設計と改善計画.md)＝何をなぜ測るか（合格基準は本 README「品質の担保」） | [stats データ拡充計画](stats/docs/データ拡充計画.md)・[第7弾](stats/docs/第7弾_ドッグフーディング反映計画.md)・[第9弾](stats/docs/第9弾_マクロ速報ドッグフーディング反映計画.md)・[第13弾](stats/docs/第13弾_宇宙関係予算_計画.md)＝弾ごとの計画／[海外統計DB の開発計画](docs/海外統計DB_開発計画.md)＝国際比較の系列を統計参照DB から新しいサービスへ移す（最初の便は宇宙の予算）／[海外政策文書DB の開発計画](docs/海外政策文書DB_開発計画.md)＝外国政府・国際機関の政策文書を検索する別のモジュール（多言語の検索・最初の便は宇宙）。どちらもリポジトリ直下のフォルダ（`intlstats/`・`foreign/`）に独立したモジュールとして置く／[宇宙の情報の開発計画](docs/宇宙の情報_開発計画.md)＝宇宙の分野の国内の済み・残る穴（**記録**＝2026-12-05 に凍結・分野ごとの計画は以後作らない）／[companies 開発計画](companies/docs/開発計画.md)＝企業情報サービスの便の段組み・契約案・容量の見立て・[companies 第 1b 便 計画](companies/docs/第1b便_計画.md)＝セグメント別・地域別の実測と契約案・[companies 第 1c 便 計画](companies/docs/第1c便_計画.md)＝横断検索（海外売上比率から）の実測と契約案／[実利用ログの提供](docs/実利用ログの提供_同意書ひな型と共有経路.md)＝燃料確保の同意書と共有経路 | [stats 開発経緯と設計判断 2026-08-25](stats/docs/記録/開発経緯と設計判断_2026-08-25.md)（**新しいセッションはまずこれ**）／[companies（EDINET）正規化検証 2026-08-22](companies/docs/正規化検証.md)・[実データ検証 2026-09-20](companies/docs/記録/実データ検証_2026-09-20.md)・[母集団の棚卸し 2026-09-21](companies/docs/記録/母集団の棚卸し_2026-09-21.md)・[全社の取込と棚卸し 2026-09-22](companies/docs/記録/全社の取込と棚卸し_2026-09-22.md)・[人手の目視 2026-09-23](companies/docs/記録/人手の目視_2026-09-23.md)・[セグメント別の取込と棚卸し 2026-09-23](companies/docs/記録/セグメント別の取込と棚卸し_2026-09-23.md)・[地域別の表の棚卸し 2026-09-23](companies/docs/記録/地域別の表の棚卸し_2026-09-23.md)・[地域別の PDF 照合 2026-09-26](companies/docs/記録/PDF照合_地域別_2026-09-26.md)・[横断検索の母集団 2026-09-27](companies/docs/記録/横断検索の母集団_2026-09-27.md)・[遡りの取込と棚卸し 2026-09-30](companies/docs/記録/遡りの取込と棚卸し_2026-09-30.md)・[書類をまたぐ修正の実測 2026-09-30](companies/docs/記録/書類をまたぐ修正の実測_2026-09-30.md)・[区分の年をまたぐ続き具合の実測 2026-09-30](companies/docs/記録/区分の年をまたぐ続き具合の実測_2026-09-30.md)・[アンカー改定の記録 2026-10-09](docs/アンカー改定の記録_2026-10-09.md)＝品質の担保の基準値の改定の経緯（2026-08-28〜10-08） |
-| **サービス**（各 DB の入口と契約） | [recommendations/README](recommendations/README.md)／[stats/README](stats/README.md)／[intlstats/README](intlstats/README.md)／[polyarchy_common/README](polyarchy_common/README.md)＝**共通契約の正典**／各論＝[stats 共通契約](stats/docs/共通契約.md)・[intlstats 共通契約](intlstats/docs/共通契約.md)・[recommendations 共通契約](recommendations/docs/共通契約.md)／[deploy/pages/README](deploy/pages/README.md)＝公開ページ | stats 設計 5 本（[指標棚卸し](stats/docs/指標棚卸し.md)・[データソース選定](stats/docs/データソース選定.md)・[参照粒度設計](stats/docs/参照粒度設計.md)・[再配布条件](stats/docs/再配布条件.md)・[業種分類対応表](stats/docs/業種分類対応表.md)）／recommendations（[コーパス収録範囲の明示](recommendations/docs/コーパス収録範囲の明示.md)・[再配布条件](recommendations/docs/再配布条件.md)・[収録拡充計画：AI・デジタル改革の決定文書](recommendations/docs/収録拡充計画_AI・デジタル改革の決定文書.md)＝gov への追加の対象・評価問（案）・[収録拡充計画：科学技術・イノベーションの決定文書](recommendations/docs/収録拡充計画_科学技術・イノベーションの決定文書.md)（2026-11-14）・[収録拡充計画：宇宙政策の決定文書](recommendations/docs/収録拡充計画_宇宙政策の決定文書.md)（2026-12-04））／[polyarchy_common/](polyarchy_common/__init__.py)＝共通契約パッケージ本体（docstring が詳細仕様）／[polyarchy_retrieval/](polyarchy_retrieval/__init__.py)＝文書検索の部品の共有ライブラリ（docstring が仕様） | [公式コネクタ要件](docs/公式コネクタ要件.md)（2026-08-18 調査） |
+| **サービス**（各 DB の入口と契約） | [recommendations/README](recommendations/README.md)／[stats/README](stats/README.md)／[intlstats/README](intlstats/README.md)／[polyarchy_common/README](polyarchy_common/README.md)＝**共通契約の正典**／各論＝[stats 共通契約](stats/docs/共通契約.md)・[intlstats 共通契約](intlstats/docs/共通契約.md)・[recommendations 共通契約](recommendations/docs/共通契約.md)／[deploy/pages/README](deploy/pages/README.md)＝公開ページ | stats 設計 5 本（[指標棚卸し](stats/docs/指標棚卸し.md)・[データソース選定](stats/docs/データソース選定.md)・[参照粒度設計](stats/docs/参照粒度設計.md)・[再配布条件](stats/docs/再配布条件.md)・[業種分類対応表](stats/docs/業種分類対応表.md)）／intlstats（[再配布条件](intlstats/docs/再配布条件.md)＝国際機関・外国政府の取得元の利用条件・2026-12-06 に stats から移した）／recommendations（[コーパス収録範囲の明示](recommendations/docs/コーパス収録範囲の明示.md)・[再配布条件](recommendations/docs/再配布条件.md)・[収録拡充計画：AI・デジタル改革の決定文書](recommendations/docs/収録拡充計画_AI・デジタル改革の決定文書.md)＝gov への追加の対象・評価問（案）・[収録拡充計画：科学技術・イノベーションの決定文書](recommendations/docs/収録拡充計画_科学技術・イノベーションの決定文書.md)（2026-11-14）・[収録拡充計画：宇宙政策の決定文書](recommendations/docs/収録拡充計画_宇宙政策の決定文書.md)（2026-12-04））／[polyarchy_common/](polyarchy_common/__init__.py)＝共通契約パッケージ本体（docstring が詳細仕様）／[polyarchy_retrieval/](polyarchy_retrieval/__init__.py)＝文書検索の部品の共有ライブラリ（docstring が仕様） | [公式コネクタ要件](docs/公式コネクタ要件.md)（2026-08-18 調査） |
 | **運用**（動かし続ける） | [運用設計](docs/運用設計.md)＝監視・更新・ロールの設計と実施状況／[deploy/README](deploy/README.md)＝AWS runbook（§9.5 が入口ガード/ログ保持の正典）／[deploy/RUNBOOK_OPS](deploy/RUNBOOK_OPS.md)＝障害対応・データ更新・切り戻し | [個人認証_案B設計](docs/個人認証_案B設計.md)＝外部 IdP・②名簿限定→③個人向け提供の段組み／[性能と同時実行の開発計画](docs/性能と同時実行_開発計画.md)＝導入直後の集中への備え（想定する山・打ち手・順序・運営者が決めること・2026-10-13） | — |
 | **導入団体向け**（移行・合意・監査・対外説明） | [監査ガイド](docs/導入団体側_監査ガイド.md)＝公開リポジトリと CI で誰でも再現できる独立監査の仕組み | [PROD_MIGRATION](deploy/PROD_MIGRATION.md)＝導入団体 AWS への転写手順／[運用モデルと事業継続性](docs/運用モデルと事業継続性.md)＝なぜ依存しなくて済むか（対外説明）／[非公開コーパスの参照設計](docs/非公開コーパスの参照設計.md)＝導入団体が内部文書の検索を**別リポジトリで**作るときの型（不変条件・認可関門・検査。本リポジトリでは実装しない） | — |
 | **規約**（セッション作業規約＝新しい開発者・AI が最初に読む） | [CLAUDE.md](CLAUDE.md)＝**リポジトリ root の規約（記憶ゼロのセッションはまずこれ**・読む順・性格・運用地雷）／[stats/CLAUDE.md](stats/CLAUDE.md)／[recommendations/CLAUDE.md](recommendations/CLAUDE.md)／[companies/CLAUDE.md](companies/CLAUDE.md)／[intlstats/CLAUDE.md](intlstats/CLAUDE.md) | — | — |
@@ -109,7 +110,7 @@ polyarchy/
 
 - 本リポジトリ（コード・運用自動化・評価資産・設計文書）のライセンスは **Apache-2.0**＝[LICENSE](LICENSE)（標準全文・無改変）・© 表示は [NOTICE](NOTICE)。複製を受け取った者は誰でもこの条件で利用できる。初期開発（2026-08〜09）の履歴は本リポジトリに含めていない。
 - 公開に含めないのは 3 種だけ＝**相手方（導入団体）の情報・個人情報と実利用ログ・秘密（鍵・トークン等）**。これらは開示範囲の問題ではなく、最初からリポジトリに含めない。
-- 収録データ（PDF・統計値）は git 外＝各取得元の再配布条件に従う（[stats/docs/再配布条件.md](stats/docs/再配布条件.md)・[recommendations/docs/再配布条件.md](recommendations/docs/再配布条件.md)）。コードの公開とデータの再配布条件は別。
+- 収録データ（PDF・統計値）は git 外＝各取得元の再配布条件に従う（[stats/docs/再配布条件.md](stats/docs/再配布条件.md)・[intlstats/docs/再配布条件.md](intlstats/docs/再配布条件.md)・[recommendations/docs/再配布条件.md](recommendations/docs/再配布条件.md)）。コードの公開とデータの再配布条件は別。
 
 ## 品質の担保（回帰ゲート）
 
@@ -159,9 +160,9 @@ Chroma 経路はバッチ2 段4〔2026-08-28〕で全廃＝v5 データは S3 `d
 | ゲート | 基準 |
 |---|---|
 | `python -m stats.eval.mcp_smoke` | MCP 疎通・fail-closed（該当なしは found=false＋理由）・stdout クリーン |
-| `python -m stats.eval.exact_match` | **原典完全一致**（`stats/data/eval/*.jsonl`）＝正例・負例とも全件 PASS（評価セットは収録拡充とともに成長＝2026-09-15 時点 正例 312／負例 103） |
+| `python -m stats.eval.exact_match` | **原典完全一致**（`stats/data/eval/*.jsonl`）＝正例・負例とも全件 PASS（評価セットは収録拡充とともに成長＝2026-12-06 時点 正例 326／負例 123。同日、国際機関・外国政府の系列の問を海外統計DB へ移した＝外した系列を引くと「ない」と返ることを負例で固定） |
 | `STATS_TEST_STRICT=1 python -m stats.eval.test_core` | 期間表記・レジストリ検証・ingest 純関数・取得元の型の配線の網羅・値ストアが値を抱え込まない（目録・一覧・検索の後に 0 件・抱える件数の上限）（ネットワーク不要）。値ストアに依存する検査は STRICT でスキップ 0（release.sh はこの形で呼ぶ） |
-| `python -m stats.eval.find_quality` | 発見層の到達率＝全問 PASS（2026-09-15 時点 227 問。下限は test_core が固定＝不退転） |
+| `python -m stats.eval.find_quality` | 発見層の到達率＝全問 PASS（2026-12-06 時点 230 問＝国際機関・外国政府の系列の問を海外統計DB へ移した後。下限は test_core が固定＝不退転） |
 
 取込・更新時はデータセット固有の整合ゲートも通す（法人企業統計の合計整合・SNA/資金循環の恒等式 7 本など＝
 `stats.ops.refresh` が実行）。詳細＝[stats/README.md](stats/README.md)「実行」節。

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>intlstats（海外統計DB） — Polyarchy</title>
+<style>:root{--fg:#1e1e1e;--bg:#fff;--muted:#666;--line:#ddd;--accent:#1f4e79}
+@media(prefers-color-scheme:dark){:root{--fg:#e8e8e8;--bg:#151515;--muted:#aaa;--line:#333;--accent:#8fb8e8}}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;line-height:1.7}
+main{max-width:820px;margin:0 auto;padding:2rem 1.2rem}
+h1{font-size:1.6rem;border-bottom:1px solid var(--line);padding-bottom:.4rem}
+h2{font-size:1.2rem;margin-top:2rem}
+table{border-collapse:collapse;width:100%;font-size:.95rem}
+th,td{border:1px solid var(--line);padding:.4rem .6rem;text-align:left;vertical-align:top}
+code{background:rgba(127,127,127,.15);padding:.1rem .3rem;border-radius:3px}
+pre{background:rgba(127,127,127,.12);padding:.8rem;overflow-x:auto}
+footer{max-width:820px;margin:2rem auto;padding:1rem 1.2rem;color:var(--muted);border-top:1px solid var(--line);font-size:.9rem}
+nav a{margin-right:1rem}
+a{color:var(--accent)}
+.note{border-left:4px solid var(--accent);padding:.4rem .8rem;background:rgba(127,127,127,.08)}
+</style></head><body>
+<main>
+<nav><a href="/">Polyarchy</a><a href="/stats">stats（統計参照DB）</a><a href="/intlstats">intlstats（海外統計DB）</a><a href="/recommendations">recommendations（政策主張DB）</a><a href="/companies">companies（企業情報DB）</a><a href="/deliberations">deliberations（審議会議事録DB）</a><a href="/terms">利用規約</a><a href="/privacy">プライバシーポリシー</a></nav>
+
+<h1>intlstats — 海外統計DB（Polyarchy）</h1>
+<p>更新日：2026-12-06</p>
+<p>国際機関・外国政府が定義して公表した統計の値を、<strong>公表どおりの値・出典つき</strong>で Claude から参照するためのリモート MCP サーバです。
+<strong>該当するデータがなければ「ない」と返します</strong>（近い年・近い国・隣の指標・補間値を返しません）。</p>
+<p class="note">日本の政府・日本銀行などが公表する日本の公的統計は、このサービスではなく <a href="/stats">stats（統計参照DB）</a>の範囲です。
+ここの値は各機関・各国政府の定義によるものです。日本の国内統計の値と並べて差や比を取らないでください（国どうしの比較は、同じ機関の同じ系列の中で行います）。</p>
+
+<h2>接続</h2>
+<ol>
+<li>claude.ai → Customize → Connectors → <em>Add custom connector</em>。名前 <code>Polyarchy intlstats</code>、URL <code>https://intlstats.polyarchy.net/mcp</code>。</li>
+<li>「Connect」→ ブラウザで開くログイン画面でサインイン。初回はメールアドレスとパスワードでアカウントを登録します（登録のときに 6 桁の確認コードがメールで届きます）。ほかの Polyarchy のサービスで登録済みなら、同じアカウントで入れます。現在は無償で提供しています（料金については<a href="/terms">利用規約</a>をご覧ください）。</li>
+<li>Claude Code：<code>claude mcp add --transport http polyarchy-intlstats https://intlstats.polyarchy.net/mcp</code>。</li>
+</ol>
+
+<h2>ツール（すべて読み取り専用）</h2>
+<p>ツールの名前は stats（統計参照DB）と同じ 5 つです（コネクタごとに区別されます）。違いは、<strong>国（<code>region</code>）の指定が必須</strong>であることです。</p>
+<table>
+<tr><th>ツール</th><th>何をするか</th><th>何を返さないか</th></tr>
+<tr><td><code>list_datasets</code></td><td>収録統計の目録（統計表の単位・公表機関・粒度・提供期間・license）</td><td>値</td></tr>
+<tr><td><code>find_statistics</code></td><td>系列の検索（指標の名前・分野タグ 21 分類・公表機関・部門・粒度で絞り込み）。系列ごとに、値を引ける国の一覧（<code>region_codes</code>）を返す</td><td>値・推測による近い系列</td></tr>
+<tr><td><code>lookup_statistic</code></td><td>系列 ID＋期間＋国を指定して値を厳密参照。出典（統計名・表・アクセサ・URL・取得日・引用 1 行）と license 付き。国は ISO 3166-1 の 3 文字（例 <code>USA</code>・<code>DEU</code>・<code>JPN</code>）で、既定の国はありません</td><td>該当がなければ <code>found=false</code> と理由（unknown_series／period_format／out_of_range／region_not_available／not_published／no_values 等）。近似値・補間値・派生計算値・近い国の値</td></tr>
+<tr><td><code>lookup_panel</code></td><td>複数の系列を 1 回で参照（系列 ID の一覧、または系列ファミリーの型＋次元を指定）。国は全系列に共通で 1 つ＝国どうしを比べるときは国ごとに呼ぶ</td><td>上限（系列 200・値 2,500）を超える範囲は <code>found=false</code>（黙って切らない）。近似値・補間値</td></tr>
+<tr><td><code>list_sources</code></td><td>公表機関のコードと系列数</td><td>—</td></tr>
+</table>
+
+<h2>使ってみる（プロンプト例）</h2>
+<ol>
+<li>「IMF の World Economic Outlook で、米国・ドイツ・日本の実質 GDP 成長率の 2015〜2024 年を、出典つきで表にして」</li>
+<li>「OECD の時間当たり労働生産性（米ドル・購買力平価）で、米国・ドイツ・フランスの 2023 年の値は？」</li>
+<li>「米国の消費者物価指数（CPI-U・季節調整前）の 2024 年 1 月から 12 月までを月ごとに。原典も教えて」</li>
+</ol>
+<p>収録されていない統計・国を聞くと <code>found=false</code> が返ります。これは誤りではなく仕様です（値を作りません・近い国の値で代えません）。「ない」が続く統計は収録候補として記録され、拡充の優先順位に使われます。</p>
+
+<h2>値の見方</h2>
+<ul>
+<li><code>value</code> は公表どおりの文字列です（単位は <code>unit</code>）。通貨の換算・丸め・季節調整・基準改定の接続はしていません。自国通貨建ての値は、国をまたいでそのまま比べられません。</li>
+<li>国は <code>region</code> で指定します（ISO 3166-1 の 3 文字）。系列ごとに引ける国が違います＝<code>find_statistics</code> が返す <code>region_codes</code> にある国だけです。国名・年は検索語に入れません（系列の表題は指標の名前だけです）。</li>
+<li>期間の表記は系列ごとです（暦年 <code>2024</code>・月 <code>2024-03</code> など）。</li>
+<li><code>kind=projection</code> は推計・予測値（観測値ではありません。IMF の見通しの先の年など）。<code>vintage</code> は公表時点、<code>retrieved_at</code> は取得日です。</li>
+<li>同じ名前の指標でも、機関が違えば定義・推計方法が違います（例：IMF の年平均の失業率と、米国 労働統計局の月次の失業率）。機関をまたいで値をつながないでください。</li>
+<li><code>license.grade</code>：◎＝出典明示で商用利用可／○＝可だが条件あり／△＝商用利用は取得元への事前相談が必要。</li>
+</ul>
+
+<h2 id="sources">取得元と利用条件</h2>
+<table>
+<tr><th>取得元</th><th>統計</th><th>規約</th><th>区分</th></tr>
+<tr><td>IMF</td><td>World Economic Outlook・Fiscal Monitor</td><td><a href="https://www.imf.org/en/about/copyright-and-terms#data">Copyright and Usage — Data</a>（再配布可・出典必須・商用は許諾申請）。IMF データは IMF から無償で入手できます</td><td>○</td></tr>
+<tr><td>OECD</td><td>Productivity database・Average annual wages・STAN（業種別）・Structural business statistics（規模階級別）</td><td><a href="https://www.oecd.org/en/about/terms-conditions.html">Terms and Conditions §3 Data</a></td><td>◎</td></tr>
+<tr><td>世界銀行</td><td>World Development Indicators</td><td><a href="https://datacatalog.worldbank.org/public-licenses">CC BY 4.0</a></td><td>◎</td></tr>
+<tr><td>米国 労働統計局（BLS）</td><td>消費者物価指数（CPI-U）・失業率</td><td><a href="https://www.bls.gov/opub/copyright-information.htm">Copyright Information</a>（パブリックドメイン・出典は BLS）／<a href="https://www.bls.gov/developers/termsOfService.htm">API Terms of Service</a>。BLS.gov cannot vouch for the data or analyses derived from these data after the data have been retrieved from BLS.gov.</td><td>◎</td></tr>
+<tr><td>Eurostat</td><td>HICP・失業率（EU 加盟国のデータのみ収録）</td><td><a href="https://ec.europa.eu/eurostat/help/copyright-notice">Copyright notice and free re-use of data</a>（出典明示で商用・非商用とも再利用可。EU・EFTA・加盟候補国以外の国のデータは商用不可＝本サービスでは収録していません）</td><td>◎</td></tr>
+</table>
+<p>出典表示の例：「Source: International Monetary Fund, World Economic Outlook, &lt;URL&gt;」「OECD (年), (データセット名), &lt;URL&gt;」。応答の <code>source.citation</code> にそのまま使える 1 行が入っています。</p>
+
+<h2>収集する情報</h2>
+<p>ツール名・引数（検索語・系列 ID・期間・国等）・該当有無・時刻・利用者のメールアドレスのハッシュ値を 30 日間記録し、収録データの拡充と品質改善に使います。会話本文は取得しません。詳細は<a href="/privacy">プライバシーポリシー</a>。</p>
+
+<h2>制限</h2>
+<ul>
+<li>収録は約 260 系列・9 データセット・56 か国（2026-12 時点）。系列によって収録している国と期間が違います。EU 全体・ユーロ圏などの集計の地域は収録していません（国別のみ）。</li>
+<li>値は月次で更新します。機関が版を改めた値は、最新の公表値を返します。</li>
+<li>レート制限があります（通常の対話利用では到達しません）。</li>
+</ul>
+
+<h2>サポート</h2>
+<p>kenichi.okamura.jp@gmail.com — 接続できない・値が原典と違う・収録の希望・脆弱性の報告。</p>
+</main>
+<footer>
+運営者：岡村 健一（個人運営）／サポート・脆弱性報告の連絡先：kenichi.okamura.jp@gmail.com<br>
+Polyarchy は Anthropic 社の製品ではありません。Claude は Anthropic PBC の商標です。
+</footer></body></html>

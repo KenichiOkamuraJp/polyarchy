@@ -10,7 +10,7 @@ TDD の回路（evalセット＝data/eval/find_quality.jsonl）：
 - **status=pass のエントリが落ちたらゲート FAIL**（不退転）＝test_core が検証（ゲートは従来どおり 3 本）。
 - 判定は行・カードベース。total（該当総数）は使わない＝発見層の修正は「照合を弱める方向のみ」で total は単調増加が正。
 
-エントリ形式：{id, query, facets{scope/freq/…}, limit(=20), targets[series_id…]（全て到達で成功）,
+エントリ形式：{id, query, facets{freq/dataset/…}, limit(=20), targets[series_id…]（全て到達で成功）,
               expect: "reachable"（既定）|"zero"（本当に無い語＝total 0 を期待）, status: pass|todo, note, added, source}
 
 expect=zero の役割（2026-08-29 の問い「不要では？」への答え・残す）：

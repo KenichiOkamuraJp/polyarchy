@@ -485,247 +485,6 @@ def planned(series_id: str, title: str, org: str, org_name: str, sector: str, un
               policy_tags=tuple(tags), accessor=accessor, status="planned", notes=notes or "取込未実装（取得元・アクセサ型は確定）。lookup は found=false。")
 
 
-# 国別系列の地域集合（ISO3）。**取得元に実在するコードだけ**を並べる（2026-08-18 に各 API を実測して確定）。
-# 集計値（OECD・EA20・EU27_2020）は ISO3 ではないので入れない（region=国コードの不変条件を崩さないため）。
-OECD_MEMBERS = ("AUS", "AUT", "BEL", "CAN", "CHE", "CHL", "COL", "CRI", "CZE", "DEU", "DNK", "ESP", "EST", "FIN",
-                "FRA", "GBR", "GRC", "HUN", "IRL", "ISL", "ISR", "ITA", "JPN", "KOR", "LTU", "LUX", "LVA", "MEX",
-                "NLD", "NOR", "NZL", "POL", "PRT", "SVK", "SVN", "SWE", "TUR", "USA")          # OECD 加盟38か国
-NON_OECD_MAJOR = ("ARG", "BRA", "CHN", "IDN", "IND", "RUS", "SAU", "ZAF")                      # 主要非加盟8か国
-CTY_WORLD = tuple(sorted(OECD_MEMBERS + NON_OECD_MAJOR))                 # IMF WEO・世銀 WDI（ともに全世界を収録）
-CTY_OECD_PDB = tuple(sorted(OECD_MEMBERS + ("BGR", "HRV", "ROU")))       # OECD 生産性DB（非加盟のEU3か国を収録・中国はなし）
-CTY_OECD_WAGE = OECD_MEMBERS                                             # OECD 平均賃金（加盟国のみ）
-G9 = ("JPN", "USA", "DEU", "FRA", "GBR", "ITA", "CAN", "CHN", "KOR")     # G7＋中韓（既定値の後方互換）
-INTL_NOTE = ("国際比較用（定義・集計方法は各機関のもの）。日本の国内分析は総務省・内閣府等の国内統計系列を使い、"
-             "本系列と混ぜない（同じ指標名でも一致しないことがある）。")
-
-
-def _intl(series_id, title, org, org_name, sector, unit, dataset, measure, tags, accessor, stat_name, url,
-          notes="", first_period="", region_codes=CTY_WORLD, kind="observation", edition=""):
-    return _s(series_id=series_id, title=title, org=org, org_name=org_name, source_url=url, sector=sector, unit=unit,
-              granularity="暦年", freq="a", dataset=dataset, measure=measure, region_level="cty", region_codes=tuple(region_codes),
-              kind=kind, edition=edition, stat_name=stat_name, policy_tags=tuple(tags), accessor=accessor,
-              first_period=first_period, notes=(notes + " " if notes else "") + INTL_NOTE, status="registered")
-
-
-# ---------------------------------------------------------------- 第 7 弾 B-3（2026-08-22）：OECD SDBS 構造的企業統計（規模階級別・ISIC Rev.4）
-# 要件源＝利用側プロジェクト D-2/D-6（企業数の国際参照点。「社／兆円GDP」に他国の水準を与える）。
-# 原典実測（2026-08-22・sdmx.oecd.org）：日本を含む（原典＝経済センサス・2011/2016/2021）。規模区分は**従業者数**＝法人企業統計の資本金区分とは別軸。
-# 活動の集計は国により出し方が違う：_T（全活動）は 9 か国のみ、BTNXK（企業部門 B–N・金融保険を除く）は 43 か国（日米独仏英伊を含む）。
-# 付加価値は欧州＝VAFC（要素費用）・日米豪等＝VALU（基本価格）で**定義が違う＝別 measure**（混ぜない・換算しない）。
-SDBS_DF = "OECD.SDD.TPS,DSD_SDBSBSC_ISIC4@DF_SDBS_ISIC4,1.0"
-SDBS_MEASURE = [  # (measure, MEASURE コード, 表示名, 単位, タグ, 注記)
-    ("enterprises", "ENTR", "企業数", "社", (TAG_IND, TAG_SME), ""),
-    ("persons_employed", "EMPN", "従業者数（persons employed）", "人", (TAG_LABOR, TAG_IND), ""),
-    ("value_added_factor_cost", "VAFC", "付加価値（要素費用表示）", "自国通貨（百万）", (TAG_IND,),
-     "主に欧州（Eurostat SBS 由来）。日本・米国等は基本価格表示の value_added_basic_prices＝定義が違うので混ぜない。"),
-    ("value_added_basic_prices", "VALU", "付加価値（基本価格表示）", "自国通貨（百万）", (TAG_IND,),
-     "日本（経済センサス）・米・豪・英等。欧州は要素費用表示の value_added_factor_cost＝定義が違うので混ぜない。"),
-]
-CTY_SDBS = tuple(sorted(set(OECD_MEMBERS) | {"ALB", "ARM", "BIH", "BGR", "BRA", "CYP", "HRV", "MKD", "MLT", "ROU", "SRB"}))  # 原典に実在する ISO3（2026-08-22 実測）
-SDBS_NOTE = ("OECD Structural business statistics（ISIC Rev.4・従業者規模階級別）。各国の事業所・企業統計を OECD が収集（日本＝経済センサス 2011/2016/2021・"
-             "米国＝Census SUSB・欧州＝Eurostat SBS）。**規模区分は従業者数**＝法人企業統計（資本金区分）と直接つながらない。"
-             "日本の企業数は法人企業統計の母集団法人数（mof.hojin.population_count）とも定義が違う（個人事業所を含む・事業所ベースの集計）。"
-             "国により収録年・活動の集計範囲が違う（値が無い年は found=false）。")
-
-
-# 取得元に存在しない組合せ（SDMX が 404 NoResultsFound）＝登録しない（unknown_series が正しい応答）。取込で判明したものを列挙（2026-08-22 実測）。
-# 要素費用表示の付加価値（VAFC＝主に欧州）は「全活動（_T）」を出す国が無い（_T を出す 9 か国はいずれも基本価格表示 VALU）。
-# ただし total-emp10_19 だけは値がある（9 値）ので一律には外さない。
-SDBS_EMPTY_CELLS = {("value_added_factor_cost", "total", sz) for sz in ("allsize", "emp1_9", "emp20_49", "emp50_249", "emp250plus")}
-
-
-# ---------------------------------------------------------------- 段 D-(1)（2026-08-23）：OECD STAN 業種別（付加価値・雇用者報酬・雇用）
-# 要件源＝利用側プロジェクト D-4。原典実測（2026-08-23）：STAN 2025 edition・日米独仏英伊韓で 36 活動 × 1994〜2024/25 が揃う。日本の値＝JSNA 付表 2 と一致。
-STAN_DF = "OECD.STI.PIE,DSD_STAN@DF_STAN_2025,1.0"
-STAN_MEASURE = [  # (measure, MEASURE, PRICE_BASE, UNIT_MEASURE, 表示名, 単位, タグ)
-    ("value_added", "B1G", "V", "XDC", "付加価値（総・名目）", "自国通貨（百万）", (TAG_IND, TAG_MACRO)),
-    ("compensation_employees", "D1", "V", "XDC", "雇用者報酬（名目）", "自国通貨（百万）", (TAG_LABOR, TAG_IND)),
-    ("employment", "EMP", "_Z", "PS", "就業者数", "千人", (TAG_LABOR, TAG_IND)),
-    ("employees", "SAL", "_Z", "PS", "雇用者数", "千人", (TAG_LABOR, TAG_IND)),
-]
-STAN_NOTE = ("OECD STAN（Structural Analysis Database・ISIC Rev.4・2025 年版）。各国の国民経済計算（日本＝JSNA 付表 2）に OECD が SUT・SBS 等で推計を足して埋めた表＝"
-             "status が『E=推計値』のセルは OECD 推計（accessor.EST_METHOD に推計法）。自国通貨（百万）・雇用は千人（persons）。"
-             "分類の対応（ISIC ↔ JSNA）と分析の定石は list_datasets の stan の analysis_notes。")
-
-
-def oecd_stan_series() -> list[Series]:
-    acts = "+".join(code for _s, code, _n, _m in STAN_ACTIVITY)
-    out: list[Series] = []
-    for meas, mcode, price, unit_code, mttl, unit, tags in STAN_MEASURE:
-        key = f"A..{acts}.{mcode}.{price}.{unit_code}"  # measure ごとに 1 本＝36 活動の系列で共有（ingest は URL をメモ化）
-        for slug, acode, aname, mapping in STAN_ACTIVITY:
-            out.append(_s(
-                series_id=f"oecd.stan.{meas}.{slug}.a.cty",
-                title=f"OECD STAN {mttl}（{aname}・国別・暦年）", org="oecd", org_name="OECD",
-                source_url="https://data-explorer.oecd.org/", sector="対外・国際", unit=unit, granularity="暦年", freq="a",
-                dataset="stan", measure=meas, dims=slug, region_level="cty", region_codes=OECD_MEMBERS,  # STAN は加盟 38 か国（中国・インド等は無い＝実測）
-                stat_name="STAN Database for Structural Analysis, 2025 edition", table_id="DF_STAN_2025",
-                table_title="STAN industrial analysis (ISIC Rev.4)", policy_tags=tuple(tags), edition="2025 edition",
-                accessor={"type": "oecd_sdmx", "dataflow": STAN_DF, "startPeriod": "1970", "key": key,
-                          "filter": {"MEASURE": mcode, "ACTIVITY": acode, "PRICE_BASE": price, "UNIT_MEASURE": unit_code}},
-                first_period="1970", status="registered",
-                notes=f"ISIC {acode}。JSNA 付表 2 との対応＝{mapping}。" + STAN_NOTE + " " + INTL_NOTE))
-    return out
-
-
-def oecd_sdbs_series() -> list[Series]:
-    out: list[Series] = []
-    for meas, mcode, mttl, unit, tags, mnote in SDBS_MEASURE:
-        for aslug, acode, attl in SDBS_ACTIVITY:
-            for sslug, scode, sttl in SDBS_SIZE:
-                if (meas, aslug, sslug) in SDBS_EMPTY_CELLS:
-                    continue
-                out.append(_s(
-                    series_id=f"oecd.sdbs.{meas}.{aslug}-{sslug}.a.cty",
-                    title=f"OECD 構造的企業統計 {mttl}（{attl}・{sttl}・国別・暦年）", org="oecd", org_name="OECD",
-                    source_url="https://data-explorer.oecd.org/", sector="対外・国際", unit=unit, granularity="暦年", freq="a",
-                    dataset="sdbs", measure=meas, dims=f"{aslug}-{sslug}", region_level="cty", region_codes=CTY_SDBS,
-                    stat_name="Structural business statistics by size class and economic activity (ISIC Rev. 4)", table_id="DF_SDBS_ISIC4",
-                    table_title="SDBS Business statistics by size class and economic activity", policy_tags=tuple(tags),
-                    accessor={"type": "oecd_sdmx", "dataflow": SDBS_DF, "startPeriod": "2000",
-                              "key": f"A..{mcode}.{acode}.{scode}.",
-                              "filter": {"MEASURE": mcode, "ACTIVITY": acode, "SIZE_CLASS": scode}},
-                    first_period="2005", status="registered",
-                    notes=(mnote + " " if mnote else "") + SDBS_NOTE + " " + INTL_NOTE))
-    return out
-
-
-def intl_series() -> list[Series]:
-    out: list[Series] = []
-    # IMF WEO（DataMapper）。予測年は値単位で kind=projection（版年以降）。
-    weo_url = "https://www.imf.org/external/datamapper/{ind}@WEO"
-    for meas, ind, ttl, unit, tags in [
-        ("gdp_real_growth", "NGDP_RPCH", "実質GDP成長率", "％（前年比）", (TAG_MACRO, TAG_TRADE)),
-        ("gdp_nominal_usd", "NGDPD", "名目GDP（米ドル）", "10億米ドル", (TAG_MACRO, TAG_TRADE)),
-        ("gdp_per_capita_usd", "NGDPDPC", "一人当たり名目GDP（米ドル）", "米ドル", (TAG_MACRO, TAG_TRADE)),
-        ("gdp_per_capita_ppp", "PPPPC", "一人当たりGDP（購買力平価・国際ドル）", "国際ドル（PPP）", (TAG_MACRO, TAG_TRADE)),
-        ("gdp_ppp", "PPPGDP", "GDP（購買力平価・国際ドル）", "10億国際ドル（PPP）", (TAG_MACRO, TAG_TRADE)),
-        ("inflation", "PCPIPCH", "インフレ率（消費者物価・年平均）", "％（前年比）", (TAG_MACRO,)),
-        ("unemployment_rate", "LUR", "失業率", "％", (TAG_LABOR, TAG_MACRO)),
-        ("current_account_gdp", "BCA_NGDPD", "経常収支 対GDP比", "％", (TAG_TRADE, TAG_MACRO)),
-        ("gov_debt_gdp", "GGXWDG_NGDP", "一般政府 債務残高 対GDP比", "％", (TAG_FISCAL, TAG_MACRO)),
-        ("gov_balance_gdp", "GGXCNL_NGDP", "一般政府 財政収支（純貸出/純借入）対GDP比", "％", (TAG_FISCAL, TAG_MACRO)),
-        ("population", "LP", "人口", "百万人", (TAG_POP,)),
-    ]:
-        out.append(_intl(f"imf.weo.{meas}.a.cty", f"IMF World Economic Outlook {ttl}（国別・暦年・最新版）", "imf", "IMF",
-                         "対外・国際", unit, "weo", meas, tags, {"type": "imf_dm", "indicator": ind},
-                         "World Economic Outlook（DataMapper）", weo_url.format(ind=ind), first_period="1980",
-                         notes="最新版のみ保持（版名は vintage/edition）。版年以降の年は予測値（kind=projection）。版年直前の年も IMF スタッフ推計が混じり得る。"))
-    # 第 12 弾 第 1 便（2026-10-02）：一般政府の純債務は WEO の DataMapper に無く Fiscal Monitor 側にだけある（GGXWDN_NGDP は 0 件＝実測）
-    out.append(_intl("imf.fm.gov_net_debt_gdp.a.cty", "IMF Fiscal Monitor 一般政府 純債務残高 対GDP比（国別・暦年・最新版）", "imf", "IMF",
-                     "対外・国際", "％", "fm", "gov_net_debt_gdp", (TAG_FISCAL, TAG_MACRO), {"type": "imf_dm", "indicator": "GGXWDN_G01_GDP_PT"},
-                     "Fiscal Monitor（DataMapper）", "https://www.imf.org/external/datamapper/GGXWDN_G01_GDP_PT@FM", first_period="1980",
-                     notes="純債務＝総債務−債務性の金融資産（貨幣用金・SDR・現金預金・債務証券・貸出・保険年金・その他の未収金。IMF の定義＝国により各国の会計慣行で定義がずれる）。"
-                           "総債務は imf.weo.gov_debt_gdp.a.cty（WEO）＝版も出所も別。値は DataMapper の返す数値のまま（丸めない）。"
-                           "最新版のみ保持（版名は vintage）。版年以降の年は予測値（kind=projection）。"))
-    # OECD
-    pdb = "OECD.SDD.TPS,DSD_PDB@DF_PDB,"
-    out.append(_intl("oecd.pdb.labour_productivity_level.a.cty", "OECD 時間当たり労働生産性（GDP/総労働時間・米ドル PPP・当年価格）", "oecd", "OECD",
-                     "対外・国際", "米ドル/時間（PPP・当年価格）", "pdb", "labour_productivity_level", (TAG_IND, TAG_LABOR),
-                     {"type": "oecd_sdmx", "dataflow": pdb, "startPeriod": "1970",
-                      "filter": {"MEASURE": "GDPHRS", "UNIT_MEASURE": "USD_PPP_H", "PRICE_BASE": "V", "TRANSFORMATION": "N", "ACTIVITY": "_T"}},
-                     "Productivity database", "https://data-explorer.oecd.org/", first_period="1970",
-                     notes="OBS_VALUE の全桁を保持（Data Explorer の表示は丸め）。加盟38か国＋非加盟のEU3か国（中国は収録なし）。",
-                     region_codes=CTY_OECD_PDB))
-    out.append(_intl("oecd.pdb.labour_productivity_growth.a.cty", "OECD 時間当たり労働生産性 伸び率（実質・自国通貨・前年比）", "oecd", "OECD",
-                     "対外・国際", "％（前年比）", "pdb", "labour_productivity_growth", (TAG_IND, TAG_LABOR),
-                     {"type": "oecd_sdmx", "dataflow": pdb, "startPeriod": "1970",
-                      "filter": {"MEASURE": "GDPHRS", "UNIT_MEASURE": "XDC_H", "PRICE_BASE": "LR", "TRANSFORMATION": "GY", "ACTIVITY": "_T"}},
-                     "Productivity database", "https://data-explorer.oecd.org/", first_period="1971",
-                     notes="OBS_VALUE の全桁を保持（Data Explorer の表示は丸め）。加盟38か国＋非加盟のEU3か国（中国は収録なし）。",
-                     region_codes=CTY_OECD_PDB))
-    # 成長会計（2026-08-23・要件源＝「国別の成長の分解（労働・資本・生産性）」）：同じ dataflow（取得は URL メモ化で 1 本）。
-    # **実績成長（GVA 成長率）の寄与分解**であって潜在成長率の分解ではない（日本の潜在は boj.gap.potential_growth_*）。MFP は残差＝OECD の推計。
-    GA_NOTE = ("OECD 生産性 DB の成長会計（全活動）。**実績の GVA 成長（連鎖実質・前年比）の寄与度分解**＝労働投入（時間）＋資本サービス＋MFP ≒ GVA 成長率。"
-               "潜在成長率の分解ではない（日本の潜在成長率の寄与分解は boj.gap.potential_growth_{employment,hours,capital,tfp}.h＝日銀・半期）。"
-               "MFP（多要素生産性）は残差で OECD の推計値＝実測ではない。収録は成長会計を OECD が計算している 21 か国（G7 を含む）。")
-    for meas, code, ttl, unit, filt, note in [
-        ("gva_growth_contrib_hours", "HRSTO_PCCONG", "GVA 成長への労働投入（労働時間）の寄与", "％ポイント",
-         {"MEASURE": "HRSTO_PCCONG", "ACTIVITY": "_T", "TRANSFORMATION": "GY", "ASSET_CODE": "_Z"}, ""),
-        ("gva_growth_contrib_capital", "KSER_PCCONG", "GVA 成長への資本サービスの寄与（全資産）", "％ポイント",
-         {"MEASURE": "KSER_PCCONG", "ACTIVITY": "_T", "TRANSFORMATION": "GY", "ASSET_CODE": "_T"}, "ICT／非 ICT の内訳は gva_growth_contrib_capital_ict／_nonict。"),
-        ("gva_growth_contrib_capital_ict", "KSER_PCCONG", "GVA 成長への資本サービスの寄与（ICT 資産）", "％ポイント",
-         {"MEASURE": "KSER_PCCONG", "ACTIVITY": "_T", "TRANSFORMATION": "GY", "ASSET_CODE": "ICT"}, ""),
-        ("gva_growth_contrib_capital_nonict", "KSER_PCCONG", "GVA 成長への資本サービスの寄与（非 ICT 資産）", "％ポイント",
-         {"MEASURE": "KSER_PCCONG", "ACTIVITY": "_T", "TRANSFORMATION": "GY", "ASSET_CODE": "NICT"}, ""),
-        ("gva_growth_contrib_mfp", "MFP_PCCONG", "GVA 成長への多要素生産性（MFP）の寄与（時間ベース）", "％ポイント",
-         {"MEASURE": "MFP_PCCONG", "ACTIVITY": "_T", "TRANSFORMATION": "GY", "ASSET_CODE": "_T"}, ""),
-        ("mfp_growth", "MFPH", "多要素生産性（MFP・時間ベース）伸び率", "％（前年比）",
-         {"MEASURE": "MFPH", "ACTIVITY": "_T", "TRANSFORMATION": "GY", "ASSET_CODE": "_T"}, ""),
-        ("lp_growth_contrib_capital_deepening", "KSERHRS_PCCONLP", "労働生産性（時間当たり）成長への資本深化の寄与", "％ポイント",
-         {"MEASURE": "KSERHRS_PCCONLP", "ACTIVITY": "_T", "TRANSFORMATION": "GY", "ASSET_CODE": "_T"}, "労働生産性成長 ≒ 資本深化の寄与＋MFP の寄与（lp_growth_contrib_mfp）。"),
-        ("lp_growth_contrib_mfp", "MFP_PCCONLP", "労働生産性（時間当たり）成長への MFP の寄与", "％ポイント",
-         {"MEASURE": "MFP_PCCONLP", "ACTIVITY": "_T", "TRANSFORMATION": "GY", "ASSET_CODE": "_T"}, ""),
-    ]:
-        out.append(_intl(f"oecd.pdb.{meas}.a.cty", f"OECD 成長会計 {ttl}（国別・暦年）", "oecd", "OECD", "対外・国際", unit, "pdb", meas,
-                         (TAG_MACRO, TAG_IND), {"type": "oecd_sdmx", "dataflow": pdb, "startPeriod": "1970", "filter": filt},
-                         "Productivity database", "https://data-explorer.oecd.org/", first_period="1986",
-                         notes=(note + " " if note else "") + GA_NOTE, region_codes=CTY_OECD_PDB))
-    # 一人当たり／時間当たりの橋渡し（2026-08-23・利用側＝必要条件は「一人当たり」、OECD の生産性は「時間当たり」＝労働時間の趨勢を経由しないと過小評価）
-    PW_NOTE = ("一人当たり（就業者 1 人当たり）の伸び ＝ 時間当たりの伸び ＋ 就業者 1 人当たり労働時間の伸び（恒等式）。"
-               "OECD の労働時間は**就業者**（自営業を含む）1 人当たり＝JSNA 付表 3 の**雇用者** 1 人当たり（cao.sna_activity.hours_worked_per_employee）とは母数が違う（日本 2023：OECD 1,610.7 時間／JSNA 雇用者 1,661.5 時間）。")
-    for meas, ttl, unit, filt in [
-        ("hours_per_worker", "就業者 1 人当たり年間労働時間", "時間／人／年", {"MEASURE": "HRSAV", "UNIT_MEASURE": "H_PS", "TRANSFORMATION": "N", "ACTIVITY": "_T"}),
-        ("hours_per_worker_growth", "就業者 1 人当たり年間労働時間 伸び率", "％（前年比）", {"MEASURE": "HRSAV", "UNIT_MEASURE": "H_PS", "TRANSFORMATION": "GY", "ACTIVITY": "_T"}),
-        ("gdp_per_worker_growth", "就業者 1 人当たり GDP 伸び率（実質・自国通貨・前年比）", "％（前年比）", {"MEASURE": "GDPEMP", "UNIT_MEASURE": "XDC_PS", "PRICE_BASE": "LR", "TRANSFORMATION": "GY", "ACTIVITY": "_T"}),
-        ("gdp_per_worker_level_ppp", "就業者 1 人当たり GDP（米ドル PPP・当年価格）", "米ドル／人（PPP・当年価格）", {"MEASURE": "GDPEMP", "UNIT_MEASURE": "USD_PPP_PS", "PRICE_BASE": "V", "TRANSFORMATION": "N", "ACTIVITY": "_T"}),
-    ]:
-        out.append(_intl(f"oecd.pdb.{meas}.a.cty", f"OECD {ttl}（国別・暦年）", "oecd", "OECD", "対外・国際", unit, "pdb", meas, (TAG_LABOR, TAG_MACRO),
-                         {"type": "oecd_sdmx", "dataflow": pdb, "startPeriod": "1970", "filter": filt}, "Productivity database", "https://data-explorer.oecd.org/",
-                         first_period="1970", notes=PW_NOTE + " OBS_VALUE の全桁を保持。", region_codes=CTY_OECD_PDB))
-    wage = "OECD.ELS.SAE,DSD_EARNINGS@AV_AN_WAGE,"
-    out.append(_intl("oecd.earnings.avg_wage_usd_ppp_const.a.cty", "OECD 平均年間賃金（米ドル PPP・実質＝不変価格）", "oecd", "OECD",
-                     "対外・国際", "米ドル（PPP・不変価格）", "earnings", "avg_wage_usd_ppp_const", (TAG_LABOR,),
-                     {"type": "oecd_sdmx", "dataflow": wage, "startPeriod": "1990",
-                      "filter": {"MEASURE": "WG", "UNIT_MEASURE": "USD_PPP", "PRICE_BASE": "Q", "AGGREGATION_OPERATION": "MEAN"}},
-                     "Average annual wages", "https://data-explorer.oecd.org/", first_period="1990",
-                     notes="基準年（BASE_PER）は OECD の版に依存。加盟国のみ（中国は収録なし）。", region_codes=CTY_OECD_WAGE))
-    out.append(_intl("oecd.earnings.avg_wage_lcu_current.a.cty", "OECD 平均年間賃金（自国通貨・名目）", "oecd", "OECD",
-                     "対外・国際", "自国通貨（名目）", "earnings", "avg_wage_lcu_current", (TAG_LABOR,),
-                     {"type": "oecd_sdmx", "dataflow": wage, "startPeriod": "1990",
-                      "filter": {"MEASURE": "WG", "PRICE_BASE": "V", "AGGREGATION_OPERATION": "MEAN"}},
-                     "Average annual wages", "https://data-explorer.oecd.org/", first_period="1990",
-                     notes="単位は国ごとの自国通貨（JPY/USD/EUR…）。加盟国のみ（中国は収録なし）。", region_codes=CTY_OECD_WAGE))
-    out.extend(oecd_sdbs_series())
-    out.extend(oecd_stan_series())
-    # 世銀 WDI
-    for meas, ind, ttl, unit, tags in [
-        ("population", "SP.POP.TOTL", "人口（総数）", "人", (TAG_POP,)),
-        ("fertility_rate", "SP.DYN.TFRT.IN", "合計特殊出生率", "人", (TAG_POP,)),
-        ("market_cap_gdp", "CM.MKT.LCAP.GD.ZS", "上場国内企業 株式時価総額 対GDP比", "％", (TAG_FIN,)),
-        ("gdp_usd", "NY.GDP.MKTP.CD", "GDP（現行米ドル）", "米ドル", (TAG_MACRO, TAG_TRADE)),
-    ]:
-        out.append(_intl(f"wb.wdi.{meas}.a.cty", f"世界銀行 WDI {ttl}（国別・暦年）", "wb", "世界銀行", "対外・国際", unit, "wdi", meas, tags,
-                         {"type": "wb_api", "indicator": ind}, "World Development Indicators",
-                         f"https://data.worldbank.org/indicator/{ind}", first_period="1960"))
-    # 世銀 WDI：GDP 換算行列＝3換算（PPP／米ドル／自国通貨）×2価格（名目=当年価格／実質=不変価格）×総額・一人当たり。
-    # 命名は「素＝名目（current）・_real＝実質（constant）」。gdp_usd（NY.GDP.MKTP.CD）が名目USD総額の枡（既存 ID を維持）。
-    # 基準年は世銀 API の指標名から確定（2026-08-18 実測）：米ドル不変=2015年・PPP不変=2021年・自国通貨不変は国ごと（世銀は基準年を明示しない）。
-    GDP_MATRIX = [
-        ("gdp_usd_real", "NY.GDP.MKTP.KD", "GDP（実質・2015年不変価格 米ドル）", "米ドル（2015年不変価格）"),
-        ("gdp_ppp", "NY.GDP.MKTP.PP.CD", "GDP（購買力平価・当年価格 国際ドル）", "国際ドル（PPP・当年価格）"),
-        ("gdp_ppp_real", "NY.GDP.MKTP.PP.KD", "GDP（購買力平価・実質＝2021年不変価格 国際ドル）", "国際ドル（PPP・2021年不変価格）"),
-        ("gdp_lcu", "NY.GDP.MKTP.CN", "GDP（名目・自国通貨）", "自国通貨（名目）"),
-        ("gdp_lcu_real", "NY.GDP.MKTP.KN", "GDP（実質・自国通貨 不変価格）", "自国通貨（不変価格）"),
-        ("gdp_pc_usd", "NY.GDP.PCAP.CD", "一人当たりGDP（現行米ドル）", "米ドル"),
-        ("gdp_pc_usd_real", "NY.GDP.PCAP.KD", "一人当たりGDP（実質・2015年不変価格 米ドル）", "米ドル（2015年不変価格）"),
-        ("gdp_pc_ppp", "NY.GDP.PCAP.PP.CD", "一人当たりGDP（購買力平価・当年価格 国際ドル）", "国際ドル（PPP・当年価格）"),
-        ("gdp_pc_ppp_real", "NY.GDP.PCAP.PP.KD", "一人当たりGDP（購買力平価・実質＝2021年不変価格 国際ドル）", "国際ドル（PPP・2021年不変価格）"),
-        ("gdp_pc_lcu", "NY.GDP.PCAP.CN", "一人当たりGDP（名目・自国通貨）", "自国通貨（名目）"),
-        ("gdp_pc_lcu_real", "NY.GDP.PCAP.KN", "一人当たりGDP（実質・自国通貨 不変価格）", "自国通貨（不変価格）"),
-    ]
-    matrix_note = ("GDP 換算行列（3換算×2価格×総額/一人当たり）の1枡。**換算と価格を混ぜて比較しない**："
-                   "水準の国際比較は PPP、時系列の伸びは実質（不変価格）、両方要るなら gdp_ppp_real／gdp_pc_ppp_real。"
-                   "名目米ドルは為替変動を、当年価格 PPP はインフレをそのまま拾う。"
-                   "自国通貨建ては国をまたいで比較できない（単位が国ごとに異なる＝JPY/USD/EUR…）。"
-                   "不変価格の基準年は世銀の版に依存（米ドル=2015年・PPP=2021年・自国通貨は国ごとで API は明示しない）。")
-    for meas, ind, ttl, unit in GDP_MATRIX:
-        out.append(_intl(f"wb.wdi.{meas}.a.cty", f"世界銀行 WDI {ttl}（国別・暦年）", "wb", "世界銀行", "対外・国際", unit, "wdi", meas,
-                         (TAG_MACRO, TAG_TRADE), {"type": "wb_api", "indicator": ind}, "World Development Indicators",
-                         f"https://data.worldbank.org/indicator/{ind}", first_period="1960", notes=matrix_note))
-    return out
-
-
 # ---------------------------------------------------------------- 第 7 弾 段 C（2026-08-22）：SNA 経済活動別（付表 2・付表 3）
 # 要件源＝利用側プロジェクト D-1（制度部門別の付加価値）。**JSNA は制度部門別の付加価値を公表していない**（所得の発生勘定 i11 は一国経済のみ・
 # 部門別 i2〜i6 は第 1 次所得の配分勘定から＝原典で確認 2026-08-22）。代わりに付表 2 が経済活動 17 分類 × 9 項目＋（参考）制度部門別 3 区分
@@ -743,7 +502,7 @@ SNA_S2N_ITEMS = [  # (measure, 列見出し（header_rows 5+6 を連結・空白
     ("operating_surplus_mixed_income", "営業余剰・混合所得", "営業余剰・混合所得", (TAG_MACRO, TAG_IND)),
 ]
 from stats.core.dataset_notes import SNA_ACTIVITY_NOTES  # noqa: E402  分析の定石は core（目録にも載せる）
-from stats.core.dim_vocab import CPI_CITY_AREAS, SDBS_ACTIVITY, SDBS_SIZE, SNA_ACTIVITY, SNA_ACTIVITY_S2_EXTRA, STAN_ACTIVITY  # noqa: E402  dims の語彙は core（families の表示名）
+from stats.core.dim_vocab import CPI_CITY_AREAS, SNA_ACTIVITY, SNA_ACTIVITY_S2_EXTRA  # noqa: E402  dims の語彙は core（families の表示名）
 
 
 def _sna_activity(measure: str, slug: str, rlabel: str, aname: str, *, table: str, title: str, unit: str, tags, freq: str,
@@ -3086,40 +2845,6 @@ def build() -> list[Series]:
                     accessor={"type": "boj_mtshtml", "page": page, "code": code},
                     citation_template=f"日本銀行 主要時系列統計データ表（{page.replace('.html', '')}・{ttl}／" + "{period}）取得 {retrieved_at}",
                     notes=note, status="registered"))
-    # ---- 第 10 弾 第 2 便（2026-08-29）＝米 BLS（CPI・失業率）・Eurostat（HICP・失業率）＝月次の海外指標 ----
-    for meas, code, ttl, unit, tags, note in (
-            ("cpi_u", "CUUR0000SA0", "米国 消費者物価指数（CPI-U・全品目・原数値）", "指数（1982-84年=100）", (TAG_MACRO,),
-             "原数値（NSA）。前年比は収録しない（BLS API v1 は指数のみ＝計算しない）。"),
-            ("cpi_u_sa", "CUSR0000SA0", "米国 消費者物価指数（CPI-U・全品目・季節調整済）", "指数（1982-84年=100）", (TAG_MACRO,),
-             "季節調整済（SA）。"),
-            ("unemployment_rate", "LNS14000000", "米国 失業率（季節調整済）", "％", (TAG_LABOR, TAG_MACRO),
-             "季節調整済。IMF WEO の年平均失業率（imf.weo.unemployment_rate）とは別系列。")):
-        S.append(_s(series_id=f"bls.us.{meas}.m.cty", title=f"{ttl}（月次）",
-                    org="bls", org_name="米国労働統計局（BLS）", source_url="https://www.bls.gov/data/",
-                    sector="対外・国際", unit=unit, granularity="月次", freq="m", dataset="us",
-                    measure=meas, region_level="cty", region_codes=("USA",),
-                    stat_name="BLS Public Data API", table_id=code, table_title="BLS timeseries",
-                    policy_tags=tags, first_period="1970-01",
-                    accessor={"type": "bls_api", "series": code, "start": 1970},
-                    citation_template=f"米国労働統計局（BLS）Public Data API（{code}・{ttl}／" + "{period}）取得 {retrieved_at}",
-                    notes=note + " 1970年から収録（原典はさらに遡る＝API 枠の節約で 1970 起点）。region=USA。", status="registered"))
-    EURO4 = ("DE", "FR", "IT", "ES")
-    for meas, ds_, params, ttl, unit, tags, note in (
-            ("hicp_yoy", "prc_hicp_manr", {"coicop": "CP00", "unit": "RCH_A"}, "HICP 総合 前年同月比", "％（前年同月比）", (TAG_MACRO,),
-             "★実測（2026-08-29）＝Eurostat の提供が 2025-12 で止まっている（原典側の提供状況＝埋めない）。"),
-            ("unemployment_rate", "une_rt_m", {"s_adj": "SA", "age": "TOTAL", "sex": "T", "unit": "PC_ACT"},
-             "失業率（季節調整済・15〜74歳）", "％（労働力人口比）", (TAG_LABOR, TAG_MACRO),
-             "季節調整済。2026-06/07 まで現行（実測）。")):
-        S.append(_s(series_id=f"eurostat.eu.{meas}.m.cty", title=f"Eurostat {ttl}（独仏伊西・月次）",
-                    org="eurostat", org_name="欧州連合統計局（Eurostat）",
-                    source_url=f"https://ec.europa.eu/eurostat/databrowser/product/view/{ds_}",
-                    sector="対外・国際", unit=unit, granularity="月次", freq="m", dataset="eu",
-                    measure=meas, region_level="cty", region_codes=("DEU", "FRA", "ITA", "ESP"),
-                    stat_name=f"Eurostat {ds_}", table_id=ds_, table_title=ttl,
-                    policy_tags=tags, first_period="1997-01",
-                    accessor={"type": "eurostat_api", "dataset": ds_, "params": params, "geo": list(EURO4)},
-                    citation_template=f"Eurostat（{ds_}・{ttl}・国別／" + "{period}）取得 {retrieved_at}",
-                    notes=note + " 国別（ISO3）のみ収録＝EA20/EU27 等の集計値は ISO3 でないため収録しない（WEO と同じ判断）。", status="registered"))
     for meas, code, ttl in (("domestic", "PRCG20_2200000000", "国内企業物価指数 総平均"),
                             ("export_yen", "PRCG20_2400000000", "輸出物価指数（円ベース）総平均"),
                             ("import_yen", "PRCG20_2600000000", "輸入物価指数（円ベース）総平均")):
@@ -3144,8 +2869,6 @@ def build() -> list[Series]:
     S += shunto_series()
     S += chiho_zaisei_series()
     S += chiho_keikaku_series()
-    # ---- 第3弾 国際比較（IMF DataMapper／OECD SDMX／世銀）＝取込対象。region=ISO3・OECD加盟38＋主要非加盟8（OECD 系列は収録国のみ） ----
-    S += intl_series()
     S += sna_activity_series()   # 第 7 弾 段 C（SNA 経済活動別・付表 2/3）
     S += hakusho_sme_series()    # 第 7 弾 補遺（開廃業率・中小企業白書 PDF）
     S += sna_sector_series()     # 第 8 弾 第 1 便（制度部門別勘定の残り・制度部門別 BS）＋第 12 弾 第 1 便（公的企業の BS・一般政府の税と補助金）
@@ -3198,15 +2921,11 @@ DISCOVERY_ALIASES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("mof.jgb.yield.10y.d",), "長期金利（10年物国債の利回り）。"),
     (("boj.fx.usdjpy_avg.m",), "為替レート（円相場・ドル円）。"),
     (("soumu.jinko.pop_15_64.a.pref", "ipss.pop2023.pop_15_64.medium-medium.a"), "生産年齢人口（15〜64歳）。"),
-    (("imf.weo.gov_debt_gdp.a.cty",), "政府債務残高（対GDP比）の国際比較。"),
-    (("oecd.earnings.avg_wage_usd_ppp_const.a.cty", "oecd.earnings.avg_wage_lcu_current.a.cty"), "平均賃金の国際比較。"),
-    (("oecd.stan.value_added.total_activities.a.cty",), "業種別（経済活動別）付加価値の国際比較。"),
     # ── バッチ 2（2026-08-29・find_quality 200 問化の todo 20）──
     (("mof.hojin.sales.allexfin-cap10m-100m.fy", "mof.hojin.labour_share.allexfin-cap10m-100m.fy"), "中小企業（資本金1千万〜1億円）。"),
     (("mof.hojin.sales.allexfin-cap1b.fy",), "大企業（資本金10億円以上）。"),
     (("mof.hojin.officer_compensation.allexfin-allsize.fy",), "役員報酬（役員給与）。"),
     (("mof.hojin.cash_deposits.allexfin-allsize.fy",), "手元資金（現金・預金）。"),
-    (("imf.weo.gdp_nominal_usd.a.cty",), "ドル建て（米ドル表示）の名目GDP。"),
     (("cao.sna_activity.gdp.health_social.a",), "医療福祉（保健衛生・社会事業）。"),
     (("cao.sna_activity.hours_worked_per_employee.total.fy", "cao.sna_activity.hours_worked_per_employee.total.a"),
      "産業別（経済活動別）の労働時間の総括値。"),
@@ -3217,12 +2936,6 @@ DISCOVERY_ALIASES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("mof.zaisei.public_works.initial.fy", "mof.zaisei.public_works.settled.fy"), "公共事業費（公共事業関係費）。"),
     (("soumu.jinko.pop_75plus.a.pref",), "後期高齢者（75歳以上）。"),
     (("ipss.pop2023.pop_65plus.medium-medium.a",), "高齢者人口（65歳以上）の将来推計。"),
-    (("imf.weo.gdp_real_growth.a.cty",), "経済成長率の国際比較。"),
-    (("oecd.pdb.lp_growth_contrib_capital_deepening.a.cty",), "資本装備率（資本深化）の寄与。"),
-    (("oecd.sdbs.value_added_basic_prices.bizecon_exfin-allsize.a.cty",), "従業者規模別の付加価値（規模区分は emp スラグ）。"),
-    (("oecd.stan.employment.total_activities.a.cty",), "業種別（経済活動別）雇用の国際比較。"),
-    (("eurostat.eu.unemployment_rate.m.cty",), "欧州（独仏伊西）の失業率。"),
-    (("eurostat.eu.hicp_yoy.m.cty",), "欧州（独仏伊西）のインフレ率・消費者物価。"),
     # ── バッチ 3（2026-08-29・第 10 弾 第 1 便＝CPI 2025 年基準へも現行基準として同じ別名を張る）──
     (("soumu.cpi2025.cpi_ex_fresh.m", "soumu.cpi2025.cpi_ex_fresh_yoy.m"), "コアCPI（生鮮食品を除く総合）。"),
     (("soumu.cpi2025.cpi_ex_fresh_energy.m", "soumu.cpi2025.cpi_ex_fresh_energy_yoy.m"), "コアコアCPI（生鮮食品及びエネルギーを除く総合）。"),
