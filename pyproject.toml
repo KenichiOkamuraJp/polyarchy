@@ -61,5 +61,5 @@ build-backend = "setuptools.build_meta"
 # `pip install --no-deps --no-build-isolation -e .` を入れ直す（editable install の対応づけは入れた時点のもの＝RUNBOOK §7）。
 # サービスは1フォルダ=1パッケージ（フォルダ名＝コーパスID）：recommendations / stats / …
 where = ["."]
-include = ["polyarchy_common*", "polyarchy_retrieval*", "polyarchy_values*", "recommendations*", "stats*", "companies*", "deliberations*", "intlstats*"]
+include = ["polyarchy_common*", "polyarchy_retrieval*", "polyarchy_values*", "recommendations*", "stats*", "companies*", "deliberations*", "intlstats*", "foreign*"]
 exclude = ["*.data*", "*.notebooks*", "*.scratchpad*", "*.archive*", "*.tests*"]

@@ -7,8 +7,8 @@
 # 工程（一気通貫＝手順を飛ばす余地を作らない・運用設計 §2.4／RUNBOOK §5）:
 #   ⓪ 配る前の確認（release_preflight.sh）＝qdrant のマウント元・AWS プロファイル・コレクション名・調整値の混入・
 #      ロックとの一致・BM25 語彙と索引・コードの範囲の未コミット（測るもの＝配るもの を機械で確かめる）
-#   ① 品質ゲート実行（一覧と基準はルート README「品質の担保」＝本数をここに写さない。companies・deliberations・intlstats は env の
-#      ENABLE_<サービス>_APP=true のときだけ〔deliberations は束の書き出しも〕。qdrant-dev〔と審議会DB の qdrant-delib〕起動が前提）
+#   ① 品質ゲート実行（一覧と基準はルート README「品質の担保」＝本数をここに写さない。companies・deliberations・intlstats・foreign は env の
+#      ENABLE_<サービス>_APP=true のときだけ〔deliberations・foreign は束の書き出しも〕。qdrant-dev〔と審議会DB の qdrant-delib・海外政策文書DB の qdrant-foreign〕起動が前提）
 #   ② 全 PASS を機械判定（アンカーは ALL 行の数値と基準値・それ以外は各ゲートの終了コード。1つでも FAIL なら upload せず終了＝箱には何も起きない）
 #   ③ qdrant-dev の中から読み取りの権限を揃えて止め、upload_to_s3.sh（上る元が全部読めることを確かめてからデータ転送。転送失敗でもマニフェストは書かれない）
 #   ④ リリースマニフェスト release/data.json を最後に書く（→ 箱の polyarchy-dataapply.timer が
@@ -136,6 +136,34 @@ if [[ "${ENABLE_INTLSTATS_APP:-false}" == "true" ]]; then
   python -m intlstats.eval.find_quality >>"$GATE_LOG" 2>&1 || fail "intlstats find_quality FAIL"
   INTL_GATES="4/4 PASS"
 fi
+# foreign（海外政策文書DB）も opt-in＝env の ENABLE_FOREIGN_APP=true のときだけ 5 ゲート＋束の書き出し。
+# 手元の専用 Qdrant（qdrant-foreign・:6350）と取り込み済みの索引が前提。アンカーは問の言語ごとに非劣化（>=）＝文書は原語
+# （英語・独語）なので、英語の問（EN 行）と日本語の問（JA 行）の基準を別々に持つ（正典＝ルート README「品質の担保」）。
+FOREIGN_GATES="対象外"; FOREIGN_POINTS=0
+if [[ "${ENABLE_FOREIGN_APP:-false}" == "true" ]]; then
+  FOREIGN_URL="${FOREIGN_QDRANT_URL:-http://localhost:6350}"
+  curl -fsS -m 3 "$FOREIGN_URL/collections/foreign_v1" >/dev/null || fail "ENABLE_FOREIGN_APP=true だが海外政策文書DB の Qdrant（${FOREIGN_URL}）が応答しないか索引 foreign_v1 が無い（docker start qdrant-foreign・foreign/CLAUDE.md の手順で収集・取り込み）"
+  FOREIGN_REQUIRE_EN_HIT5="${FOREIGN_REQUIRE_EN_HIT5:-100.0}"; FOREIGN_REQUIRE_EN_MRR="${FOREIGN_REQUIRE_EN_MRR:-0.938}"
+  FOREIGN_REQUIRE_JA_HIT5="${FOREIGN_REQUIRE_JA_HIT5:-75.0}";  FOREIGN_REQUIRE_JA_MRR="${FOREIGN_REQUIRE_JA_MRR:-0.604}"
+  say "  [+5] foreign 5 ゲート（アンカー非劣化 EN hit@5>=${FOREIGN_REQUIRE_EN_HIT5}・MRR>=${FOREIGN_REQUIRE_EN_MRR}／JA hit@5>=${FOREIGN_REQUIRE_JA_HIT5}・MRR>=${FOREIGN_REQUIRE_JA_MRR}・帰属・層・スモーク・同時実行）"
+  F_OUT="$(mktemp -t polyarchy-release-foreign.XXXXXX)"   # 問の言語の行は自分の出力からだけ読む（累積ログの別の行に当てない）
+  python -m foreign.eval.retrieval >"$F_OUT" 2>&1 || { cat "$F_OUT" >>"$GATE_LOG"; fail "foreign retrieval が異常終了"; }
+  cat "$F_OUT" >>"$GATE_LOG"
+  F_EN="$(grep -E '^EN[[:space:]]' "$F_OUT" | tail -1)"; F_JA="$(grep -E '^JA[[:space:]]' "$F_OUT" | tail -1)"
+  [[ -n "$F_EN" && -n "$F_JA" ]] || fail "foreign retrieval の出力に EN／JA の行が無い"
+  F_EN_HIT5="$(awk '{print $3}' <<<"$F_EN" | tr -d '%')"; F_EN_MRR="$(awk '{print $4}' <<<"$F_EN")"
+  F_JA_HIT5="$(awk '{print $3}' <<<"$F_JA" | tr -d '%')"; F_JA_MRR="$(awk '{print $4}' <<<"$F_JA")"
+  python3 -c "import sys; sys.exit(0 if float('$F_EN_HIT5')>=float('$FOREIGN_REQUIRE_EN_HIT5') and float('$F_EN_MRR')>=float('$FOREIGN_REQUIRE_EN_MRR') and float('$F_JA_HIT5')>=float('$FOREIGN_REQUIRE_JA_HIT5') and float('$F_JA_MRR')>=float('$FOREIGN_REQUIRE_JA_MRR') else 1)" \
+    || fail "foreign アンカー劣化（EN hit@5 ${F_EN_HIT5}%・MRR ${F_EN_MRR}＜基準 ${FOREIGN_REQUIRE_EN_HIT5}%・${FOREIGN_REQUIRE_EN_MRR}、または JA hit@5 ${F_JA_HIT5}%・MRR ${F_JA_MRR}＜基準 ${FOREIGN_REQUIRE_JA_HIT5}%・${FOREIGN_REQUIRE_JA_MRR}）"
+  rm -f "$F_OUT"
+  python -m foreign.eval.attribution_gate >>"$GATE_LOG" 2>&1 || fail "foreign 帰属ゲート FAIL"
+  python -m foreign.eval.layer_gate       >>"$GATE_LOG" 2>&1 || fail "foreign 層ゲート FAIL"
+  python -m foreign.eval.mcp_smoke        >>"$GATE_LOG" 2>&1 || fail "foreign mcp_smoke FAIL"
+  python -m foreign.eval.concurrency      >>"$GATE_LOG" 2>&1 || fail "foreign 同時実行 FAIL（同時に流すと結果が変わる）"
+  python -m foreign.ops.bundle export --url "$FOREIGN_URL" >>"$GATE_LOG" 2>&1 || fail "foreign の束の書き出しに失敗"
+  FOREIGN_GATES="5/5 PASS（EN hit@5 ${F_EN_HIT5}%・MRR ${F_EN_MRR}／JA hit@5 ${F_JA_HIT5}%・MRR ${F_JA_MRR}）"
+  FOREIGN_POINTS="$(python3 -c "import json; print(json.load(open('foreign/data/bundle/foreign_v1/bundle.json'))['points'])")"
+fi
 echo "② 全ゲート PASS ✅"
 
 say "③ 配布（qdrant-dev 停止 → upload → 再開）"
@@ -165,9 +193,11 @@ json.dump({
   "code_version": "$GITV",
   "gates": {"hit5_pct": float("$HIT5"), "mrr": float("$MRR"),
              "filter": "PASS", "multistage": "PASS", "smoke": "PASS", "concurrency": "PASS",
-             "stats": "4/4 PASS", "common": "PASS", "companies": "$COMPANIES_GATES", "deliberations": "$DELIB_GATES", "intlstats": "$INTL_GATES"},
+             "stats": "4/4 PASS", "common": "PASS", "companies": "$COMPANIES_GATES", "deliberations": "$DELIB_GATES", "intlstats": "$INTL_GATES",
+             "foreign": "$FOREIGN_GATES"},
   "scale": {"stats_series": int("$SERIES_N"), "recommendations_docs": int("$DOCS_N"), "companies": int("$COMPANIES_N"),
-            "deliberations_points": int("$DELIB_POINTS"), "intlstats_series": int("$INTL_SERIES_N")},
+            "deliberations_points": int("$DELIB_POINTS"), "intlstats_series": int("$INTL_SERIES_N"),
+            "foreign_points": int("$FOREIGN_POINTS")},
   "measured": {"retrieval": os.environ.get("RETRIEVAL_CFG", ""), "collection": "$COLLECTION_NAME", "lock": "match",
                "qdrant_mount": "recommendations/data/qdrant（配布するフォルダの・照合済み）"},
   "released_by": "release.sh（配る前の確認とゲート全 PASS 時のみ本ファイルが書かれる）",

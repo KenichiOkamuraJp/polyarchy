@@ -1,7 +1,7 @@
 # Polyarchy — リポジトリ root の作業規約
 
 > **状態：規約（セッション作業規約）。** 起案 2026-09-17。**新しい開発者・AI セッション（記憶ゼロ）が最初に読む 1 枚**。
-> フォルダ単位の規約＝[stats/CLAUDE.md](stats/CLAUDE.md)・[recommendations/CLAUDE.md](recommendations/CLAUDE.md)・[companies/CLAUDE.md](companies/CLAUDE.md)・[deliberations/CLAUDE.md](deliberations/CLAUDE.md)・[intlstats/CLAUDE.md](intlstats/CLAUDE.md)（そのフォルダで閉じて作業するときはそちらが優先）。
+> フォルダ単位の規約＝[stats/CLAUDE.md](stats/CLAUDE.md)・[recommendations/CLAUDE.md](recommendations/CLAUDE.md)・[companies/CLAUDE.md](companies/CLAUDE.md)・[deliberations/CLAUDE.md](deliberations/CLAUDE.md)・[intlstats/CLAUDE.md](intlstats/CLAUDE.md)・[foreign/CLAUDE.md](foreign/CLAUDE.md)（そのフォルダで閉じて作業するときはそちらが優先）。
 > 本書は地図と地雷だけを持つ。定義・数値・タスク・手順は写さず、下の入口へリンクする。
 
 ## 1. 最初に読む順（30 分）
@@ -58,6 +58,7 @@ bash deploy/scripts/release.sh <env>                # 配る前の確認→全�
 - ★ **公開面のサービスと Qdrant の unit は封じ込めてある**（`ProtectSystem=strict` ほか・2026-10-19）＝書けるのは unit の `ReadWritePaths` だけ。サービスが実行中に書く先を足したら、`ReadWritePaths` と bootstrap の `mkdir` の両方に足す（足さないと Read-only file system＝捕捉ログのように fail-open の書き込みは黙って止まる・`test_common` が突き合わせる）。
 - ★ **terraform の state は S3**（2026-10-19）＝`deploy.sh` を通す（backend の値は `lib.sh` の `tf_init` が渡す）。直に `terraform init` しない・`-reconfigure` しない。local の state を持つフォルダは 1 回だけ `deploy.sh <env> state-migrate`（PROD_MIGRATION §4）。
 - ★ **依存を変えたらロックを再生成**（`deploy/scripts/lock_deps.sh`→PR→ゲート＝RUNBOOK §7）。`mcp` は `>=2.3,<3`（2.x＝`MCPServer`・2026-10-20〜＝B36）。SDK の内側の名前に頼るのは `polyarchy_common/mcp_http.py` だけ。サーバは `MCPServer(..., subscriptions=False)`（一覧の変化を知らせる口を開けない・`test_common` が全サービスを検査＝サービスを足したら `SERVICES` にも）。★ツールの定義（名前・説明・引数・注釈）とサーバの説明は `polyarchy_common/tests/tool_definitions/` の記録と 1 文字も違わないこと（`test_common`）＝変わると ChatGPT のコネクタは作り直し。SDK を上げて落ちたら記録を取り直さず SDK 側の差を吸収する（取り直すのは定義を意図して変えるときだけ）。箱の Qdrant は musl ビルド必須。
+- ★ **モデルの版を `polyarchy_retrieval/models.py` の `PINNED_REVISIONS` に足すと、全環境の配布がその重みを運ぶ**（S3 への上りと箱の事前 DL は表の全部が対象＝そのモデルを使うサービスを無効にした環境も）。配布用の env の HF キャッシュに無いと、ゲートが全部通った後の上りで止まる＝足す前に配布用の env で 1 度読み込み、`deploy/bootstrap/prefetch_models.py --stage-upload <空のフォルダ>` が通ることを確かめる。Hub の置き場に読み込みで使わない形（onnx ほか）があるモデルは、運ばないものを同ファイルの `NOT_LOADED` に書く（2026-12-06・多言語の埋め込みで踏んだ・`test_common` が見る）。
 - ★ **箱で動くもの（各サービス・更新チェック・ダッシュボードほか `deploy/bootstrap/*.sh` が呼ぶもの）の依存は箱の extras（`recommendations`・`stats`）に置く**：作業用 PC だけの extras（`ingest`・`companies`）に移すと、bootstrap ③ が箱から外し、best-effort の処理は黙って止まる（2026-10-30・B48＝新着チェックが bs4 の import で 10-20 の配布から止まっていたはず）。`test_common` が入口から関数の中の import まで辿って箱のロックと照合する＝落ちたら依存を箱の extras に戻す（例外を足すのは箱では呼ばれないと示せるときだけ）。
 - ★ **Linux の作業用 PC では、Docker の Qdrant（root）が書いた索引のファイルが root の持ち物・0600＝作業用のユーザーが読めない**（Mac の Docker では表に出ない・2026-10-30・B49）：`aws s3 sync` は読めないファイルを飛ばし、ほかの上りと `--delete` を済ませてから失敗する＝S3 が欠けた索引で残る。`upload_to_s3.sh` は S3 に何か書く前に上る元が全部読めるかを確かめ、`release.sh` はコンテナの中から読み取りの権限を足す。★上りの同期を足すときは `data_syncs` の一覧に足す（素の `s3 sync` で上げない＝確認を通らない・`test_common` が見る）。
 - ★ **ChatGPT（Business）のコネクタ**：利用者ごとの認可は「個人の設定→アプリ→接続」で行う（作成画面では出ない）。公開後にツール定義を更新できない＝変えたら作り直し。

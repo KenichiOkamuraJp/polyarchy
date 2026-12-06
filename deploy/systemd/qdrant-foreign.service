@@ -1,0 +1,42 @@
+# 海外政策文書DB（foreign）専用の Qdrant（127.0.0.1:6350）。政策主張DB の qdrant.service（:6333）・審議会議事録DB の
+# 専用の Qdrant（:6340）とは別プロセス・別ストレージ。
+# ★分ける理由：政策主張DB の Qdrant のストレージ（recommendations/data/qdrant）は自動適用のたびに S3 から --delete 付きで
+#   ミラーされる（apply_data_update.sh ②）＝同じ Qdrant にこのサービスのコレクションを置くと配布のたびに消える。
+#   データは束（Qdrant のスナップショット・foreign.ops.bundle）で運び、bootstrap が束の変わったときだけ復元する。
+# バイナリは qdrant.service と同じ /usr/local/bin/qdrant（bootstrap ⑥b が版・sha256 固定で導入）。
+# 設置は bootstrap ⑩（ENABLE_FOREIGN_APP=true のとき）。127.0.0.1 バインド＝箱の外に露出しない。
+[Unit]
+Description=Qdrant for foreign (127.0.0.1:6350, storage=foreign/data/qdrant)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=polyarchy
+Group=polyarchy
+WorkingDirectory=/opt/polyarchy/polyarchy/foreign
+Environment=QDRANT__SERVICE__HOST=127.0.0.1
+Environment=QDRANT__SERVICE__HTTP_PORT=6350
+Environment=QDRANT__SERVICE__GRPC_PORT=6351
+Environment=QDRANT__STORAGE__STORAGE_PATH=/opt/polyarchy/polyarchy/foreign/data/qdrant
+Environment=QDRANT__STORAGE__SNAPSHOTS_PATH=/opt/polyarchy/polyarchy/foreign/data/qdrant_snapshots
+Environment=QDRANT__TELEMETRY_DISABLED=true
+# 封じ込め（B46 (a)・2026-10-19）＝書ける先は索引と写しのフォルダだけ。起動の目印のファイル（既定は作業フォルダの
+# .qdrant-initialized＝作業フォルダはコードの側で読むだけ）は RuntimeDirectory（/run/qdrant-foreign・止めると消える）へ。目印が書けなくても
+# WARN だけで起動はする（読み取り専用の root で確かめた・1.19.0）。フォルダは bootstrap が先に作る（無いと起動しない）。
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RuntimeDirectory=qdrant-foreign
+Environment=QDRANT_INIT_FILE_PATH=/run/qdrant-foreign/.qdrant-initialized
+ReadWritePaths=/opt/polyarchy/polyarchy/foreign/data/qdrant /opt/polyarchy/polyarchy/foreign/data/qdrant_snapshots
+ExecStart=/usr/local/bin/qdrant
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=qdrant-foreign
+
+[Install]
+WantedBy=multi-user.target

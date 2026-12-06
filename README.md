@@ -58,6 +58,7 @@ polyarchy/
 ├── stats/                統計参照DB — 主張↔事実の突き合わせ。ベクトルではなく発見層（目録・系列検索）＋厳密参照層（値の完全一致）。core/ingest/serving/eval/ops/docs（仕組みは polyarchy_values・ここは語彙と取得元に固有の規則）
 ├── intlstats/            海外統計DB（国際機関・外国政府の統計の値の厳密参照。2026-12-05 配線・opt-in＝ENABLE_INTLSTATS_APP。国際機関と米国・EU の統計機関の系列＝統計参照DB から移した〔箱への配布の進捗は残タスク〕＋宇宙の予算の国際比較の系列〔2026-12-06〕。仕組みは polyarchy_values・ここは語彙と国コードの規則・取得元ごとの取込。core/ingest/ops/serving/eval/docs）
 ├── deliberations/        審議会議事録DB（2026-10-04 配線・opt-in＝ENABLE_DELIBERATIONS_APP。docs/＝再配布条件・収録範囲。原文・中間物・索引は data/＝git 外）
+├── foreign/              海外政策文書DB（外国政府・国際機関の政策文書の検索・多言語。2026-12-06 新設＝取込・ツール 2 本・評価・箱の配線〔既定は無効＝進捗は残タスク〕。docs/＝再配布条件。原本・中間物・索引は data/＝git 外）
 ├── deploy/               AWS 構成（Terraform / bootstrap / systemd / Cloudflare / 運用手順）— 全サービス共通
 ├── ops/usage/            週次利用レポートの集計の出力先（weekly.jsonl＝数字のみ。実利用の数字なので git 外。生成は `python -m polyarchy_common.usage_report`）
 ├── docs/                 全体文書（残タスク・運用設計・評価設計・導入団体向け文書・長期計画＝下記「ドキュメント」）
@@ -94,10 +95,10 @@ polyarchy/
 |---|---|---|---|
 | **総論**（何を・なぜ・次に何を） | [用語と役割](docs/用語と役割.md)＝文書共通の定義（役割・段階・用語はここだけ）／[残タスク](docs/残タスク.md)＝これからやることと対応履歴 | [長期開発計画](docs/長期開発計画.md)＝コーパス連邦・分割原理・拡張順序／[審議会議事録DB 開発計画](docs/審議会議事録DB_開発計画.md)＝2 つ目の文書検索コーパスの設計と検討経緯（2026-10-02）（M0 の記録＝[所見](deliberations/eval/M0_所見.md)・[確認シート](deliberations/eval/確認シート.md)）・審議会議事録DB の [第 4 便の計画](deliberations/docs/第4便_計画.md)（2026-11-14）・[第 5 便の計画](deliberations/docs/第5便_計画.md)（2026-12-04）・[再配布条件](deliberations/docs/再配布条件.md)・[収録範囲](deliberations/docs/収録範囲.md)（正典）／[開発環境方針](docs/開発環境方針.md)＝PoC 維持と並行開発の規約／[文書管理ルール](docs/文書管理ルール.md)＝4 分類・地図・正典 1 箇所の規則（他プロジェクトへ持ち出し可） | [リファクタリング所見 2026-08-19](docs/リファクタリング所見_2026-08-19.md)＝配置の読み替え表 |
 | **開発計画・評価**（品質をどう測り育てるか） | [評価設計と改善計画](docs/評価設計と改善計画.md)＝何をなぜ測るか（合格基準は本 README「品質の担保」） | [stats データ拡充計画](stats/docs/データ拡充計画.md)・[第7弾](stats/docs/第7弾_ドッグフーディング反映計画.md)・[第9弾](stats/docs/第9弾_マクロ速報ドッグフーディング反映計画.md)・[第13弾](stats/docs/第13弾_宇宙関係予算_計画.md)＝弾ごとの計画／[海外統計DB の開発計画](docs/海外統計DB_開発計画.md)＝国際比較の系列を統計参照DB から新しいサービスへ移す（最初の便は宇宙の予算）／[海外政策文書DB の開発計画](docs/海外政策文書DB_開発計画.md)＝外国政府・国際機関の政策文書を検索する別のモジュール（多言語の検索・最初の便は宇宙）。どちらもリポジトリ直下のフォルダ（`intlstats/`・`foreign/`）に独立したモジュールとして置く／[宇宙の情報の開発計画](docs/宇宙の情報_開発計画.md)＝宇宙の分野の国内の済み・残る穴（**記録**＝2026-12-05 に凍結・分野ごとの計画は以後作らない）／[companies 開発計画](companies/docs/開発計画.md)＝企業情報サービスの便の段組み・契約案・容量の見立て・[companies 第 1b 便 計画](companies/docs/第1b便_計画.md)＝セグメント別・地域別の実測と契約案・[companies 第 1c 便 計画](companies/docs/第1c便_計画.md)＝横断検索（海外売上比率から）の実測と契約案／[実利用ログの提供](docs/実利用ログの提供_同意書ひな型と共有経路.md)＝燃料確保の同意書と共有経路 | [stats 開発経緯と設計判断 2026-08-25](stats/docs/記録/開発経緯と設計判断_2026-08-25.md)（**新しいセッションはまずこれ**）／[companies（EDINET）正規化検証 2026-08-22](companies/docs/正規化検証.md)・[実データ検証 2026-09-20](companies/docs/記録/実データ検証_2026-09-20.md)・[母集団の棚卸し 2026-09-21](companies/docs/記録/母集団の棚卸し_2026-09-21.md)・[全社の取込と棚卸し 2026-09-22](companies/docs/記録/全社の取込と棚卸し_2026-09-22.md)・[人手の目視 2026-09-23](companies/docs/記録/人手の目視_2026-09-23.md)・[セグメント別の取込と棚卸し 2026-09-23](companies/docs/記録/セグメント別の取込と棚卸し_2026-09-23.md)・[地域別の表の棚卸し 2026-09-23](companies/docs/記録/地域別の表の棚卸し_2026-09-23.md)・[地域別の PDF 照合 2026-09-26](companies/docs/記録/PDF照合_地域別_2026-09-26.md)・[横断検索の母集団 2026-09-27](companies/docs/記録/横断検索の母集団_2026-09-27.md)・[遡りの取込と棚卸し 2026-09-30](companies/docs/記録/遡りの取込と棚卸し_2026-09-30.md)・[書類をまたぐ修正の実測 2026-09-30](companies/docs/記録/書類をまたぐ修正の実測_2026-09-30.md)・[区分の年をまたぐ続き具合の実測 2026-09-30](companies/docs/記録/区分の年をまたぐ続き具合の実測_2026-09-30.md)・[アンカー改定の記録 2026-10-09](docs/アンカー改定の記録_2026-10-09.md)＝品質の担保の基準値の改定の経緯（2026-08-28〜10-08） |
-| **サービス**（各 DB の入口と契約） | [recommendations/README](recommendations/README.md)／[stats/README](stats/README.md)／[intlstats/README](intlstats/README.md)／[polyarchy_common/README](polyarchy_common/README.md)＝**共通契約の正典**／各論＝[stats 共通契約](stats/docs/共通契約.md)・[intlstats 共通契約](intlstats/docs/共通契約.md)・[recommendations 共通契約](recommendations/docs/共通契約.md)／[deploy/pages/README](deploy/pages/README.md)＝公開ページ | stats 設計 5 本（[指標棚卸し](stats/docs/指標棚卸し.md)・[データソース選定](stats/docs/データソース選定.md)・[参照粒度設計](stats/docs/参照粒度設計.md)・[再配布条件](stats/docs/再配布条件.md)・[業種分類対応表](stats/docs/業種分類対応表.md)）／intlstats（[再配布条件](intlstats/docs/再配布条件.md)＝国際機関・外国政府の取得元の利用条件・2026-12-06 に stats から移した）／recommendations（[コーパス収録範囲の明示](recommendations/docs/コーパス収録範囲の明示.md)・[再配布条件](recommendations/docs/再配布条件.md)・[収録拡充計画：AI・デジタル改革の決定文書](recommendations/docs/収録拡充計画_AI・デジタル改革の決定文書.md)＝gov への追加の対象・評価問（案）・[収録拡充計画：科学技術・イノベーションの決定文書](recommendations/docs/収録拡充計画_科学技術・イノベーションの決定文書.md)（2026-11-14）・[収録拡充計画：宇宙政策の決定文書](recommendations/docs/収録拡充計画_宇宙政策の決定文書.md)（2026-12-04））／[polyarchy_common/](polyarchy_common/__init__.py)＝共通契約パッケージ本体（docstring が詳細仕様）／[polyarchy_retrieval/](polyarchy_retrieval/__init__.py)＝文書検索の部品の共有ライブラリ（docstring が仕様） | [公式コネクタ要件](docs/公式コネクタ要件.md)（2026-08-18 調査） |
+| **サービス**（各 DB の入口と契約） | [recommendations/README](recommendations/README.md)／[stats/README](stats/README.md)／[intlstats/README](intlstats/README.md)／[polyarchy_common/README](polyarchy_common/README.md)＝**共通契約の正典**／各論＝[stats 共通契約](stats/docs/共通契約.md)・[intlstats 共通契約](intlstats/docs/共通契約.md)・[recommendations 共通契約](recommendations/docs/共通契約.md)／[deploy/pages/README](deploy/pages/README.md)＝公開ページ | stats 設計 5 本（[指標棚卸し](stats/docs/指標棚卸し.md)・[データソース選定](stats/docs/データソース選定.md)・[参照粒度設計](stats/docs/参照粒度設計.md)・[再配布条件](stats/docs/再配布条件.md)・[業種分類対応表](stats/docs/業種分類対応表.md)）／intlstats（[再配布条件](intlstats/docs/再配布条件.md)＝国際機関・外国政府の取得元の利用条件・2026-12-06 に stats から移した）／foreign（[再配布条件](foreign/docs/再配布条件.md)＝外国政府・国際機関の主体ごとの利用条件と返す形・2026-12-06）／recommendations（[コーパス収録範囲の明示](recommendations/docs/コーパス収録範囲の明示.md)・[再配布条件](recommendations/docs/再配布条件.md)・[収録拡充計画：AI・デジタル改革の決定文書](recommendations/docs/収録拡充計画_AI・デジタル改革の決定文書.md)＝gov への追加の対象・評価問（案）・[収録拡充計画：科学技術・イノベーションの決定文書](recommendations/docs/収録拡充計画_科学技術・イノベーションの決定文書.md)（2026-11-14）・[収録拡充計画：宇宙政策の決定文書](recommendations/docs/収録拡充計画_宇宙政策の決定文書.md)（2026-12-04））／[polyarchy_common/](polyarchy_common/__init__.py)＝共通契約パッケージ本体（docstring が詳細仕様）／[polyarchy_retrieval/](polyarchy_retrieval/__init__.py)＝文書検索の部品の共有ライブラリ（docstring が仕様） | [公式コネクタ要件](docs/公式コネクタ要件.md)（2026-08-18 調査） |
 | **運用**（動かし続ける） | [運用設計](docs/運用設計.md)＝監視・更新・ロールの設計と実施状況／[deploy/README](deploy/README.md)＝AWS runbook（§9.5 が入口ガード/ログ保持の正典）／[deploy/RUNBOOK_OPS](deploy/RUNBOOK_OPS.md)＝障害対応・データ更新・切り戻し | [個人認証_案B設計](docs/個人認証_案B設計.md)＝外部 IdP・②名簿限定→③個人向け提供の段組み／[性能と同時実行の開発計画](docs/性能と同時実行_開発計画.md)＝導入直後の集中への備え（想定する山・打ち手・順序・運営者が決めること・2026-10-13） | — |
 | **導入団体向け**（移行・合意・監査・対外説明） | [監査ガイド](docs/導入団体側_監査ガイド.md)＝公開リポジトリと CI で誰でも再現できる独立監査の仕組み | [PROD_MIGRATION](deploy/PROD_MIGRATION.md)＝導入団体 AWS への転写手順／[運用モデルと事業継続性](docs/運用モデルと事業継続性.md)＝なぜ依存しなくて済むか（対外説明）／[非公開コーパスの参照設計](docs/非公開コーパスの参照設計.md)＝導入団体が内部文書の検索を**別リポジトリで**作るときの型（不変条件・認可関門・検査。本リポジトリでは実装しない） | — |
-| **規約**（セッション作業規約＝新しい開発者・AI が最初に読む） | [CLAUDE.md](CLAUDE.md)＝**リポジトリ root の規約（記憶ゼロのセッションはまずこれ**・読む順・性格・運用地雷）／[stats/CLAUDE.md](stats/CLAUDE.md)／[recommendations/CLAUDE.md](recommendations/CLAUDE.md)／[companies/CLAUDE.md](companies/CLAUDE.md)／[intlstats/CLAUDE.md](intlstats/CLAUDE.md) | — | — |
+| **規約**（セッション作業規約＝新しい開発者・AI が最初に読む） | [CLAUDE.md](CLAUDE.md)＝**リポジトリ root の規約（記憶ゼロのセッションはまずこれ**・読む順・性格・運用地雷）／[stats/CLAUDE.md](stats/CLAUDE.md)／[recommendations/CLAUDE.md](recommendations/CLAUDE.md)／[companies/CLAUDE.md](companies/CLAUDE.md)／[intlstats/CLAUDE.md](intlstats/CLAUDE.md)／[foreign/CLAUDE.md](foreign/CLAUDE.md) | — | — |
 
 ## 運用（人手の箱操作ゼロ・2026-09-03〜）
 
@@ -110,13 +111,13 @@ polyarchy/
 
 - 本リポジトリ（コード・運用自動化・評価資産・設計文書）のライセンスは **Apache-2.0**＝[LICENSE](LICENSE)（標準全文・無改変）・© 表示は [NOTICE](NOTICE)。複製を受け取った者は誰でもこの条件で利用できる。初期開発（2026-08〜09）の履歴は本リポジトリに含めていない。
 - 公開に含めないのは 3 種だけ＝**相手方（導入団体）の情報・個人情報と実利用ログ・秘密（鍵・トークン等）**。これらは開示範囲の問題ではなく、最初からリポジトリに含めない。
-- 収録データ（PDF・統計値）は git 外＝各取得元の再配布条件に従う（[stats/docs/再配布条件.md](stats/docs/再配布条件.md)・[intlstats/docs/再配布条件.md](intlstats/docs/再配布条件.md)・[recommendations/docs/再配布条件.md](recommendations/docs/再配布条件.md)）。コードの公開とデータの再配布条件は別。
+- 収録データ（PDF・統計値）は git 外＝各取得元の再配布条件に従う（[stats/docs/再配布条件.md](stats/docs/再配布条件.md)・[intlstats/docs/再配布条件.md](intlstats/docs/再配布条件.md)・[recommendations/docs/再配布条件.md](recommendations/docs/再配布条件.md)・[foreign/docs/再配布条件.md](foreign/docs/再配布条件.md)）。コードの公開とデータの再配布条件は別。
 
 ## 品質の担保（回帰ゲート）
 
 構成変更のたびに、以下をリポジトリ root から実行して数値が不変であることを確認する。
-合格基準と現在値の正典は本節だけ（他文書は写さずここへリンクする＝ゲートの本数も写さない）。`release.sh` は本節の全ゲート（companies・deliberations・intlstats は
-env で有効にしたときだけ）を回し、アンカー（hit@5／MRR）は出力の ALL 行の数値を基準値と比べ、**それ以外の合否は終了コード**で判定する（出力の文字列を grep しない・2026-10-09〜）。ゲートを回す python はロックの版と一致すること
+合格基準と現在値の正典は本節だけ（他文書は写さずここへリンクする＝ゲートの本数も写さない）。`release.sh` は本節の全ゲート（companies・deliberations・intlstats・foreign は
+env で有効にしたときだけ）を回し、アンカー（hit@5／MRR）は出力の ALL 行（foreign は問の言語ごとの EN 行と JA 行）の数値を基準値と比べ、**それ以外の合否は終了コード**で判定する（出力の文字列を grep しない・2026-10-09〜）。ゲートを回す python はロックの版と一致すること
 （`release.sh` の配る前の確認が `deploy/scripts/check_lock.py` で照合する＝開発側で基準値を測る前にも手で回す）。**公開リポジトリと CI で誰でも同じ数値を再現できる**形にする（CI 化＝[docs/運用設計.md](docs/運用設計.md) §2.5）。
 
 ### recommendations（API クレジット 0 で実行可）
@@ -178,6 +179,18 @@ Chroma 経路はバッチ2 段4〔2026-08-28〕で全廃＝v5 データは S3 `d
 
 箱で無効の間も、開発側では 4 本とも回す（値のファイルが手元に要る）。データを更新したときは `intlstats.ops.refresh` が同じ 4 本を回す。
 
+### foreign（海外政策文書DB・2026-12-06 新設・同日 配線。`release.sh` は env の `ENABLE_FOREIGN_APP=true` のとき 5 本と束の書き出しを足す）
+
+手元の専用 Qdrant（`qdrant-foreign`・:6350）と取り込み済みのコレクションが前提（[foreign/CLAUDE.md](foreign/CLAUDE.md)）。文書は原語（英語・独語）＝**基準は日本語の問と英語の問を別々に置く**（2026-12-06 運営者の決定＝[開発計画](docs/海外政策文書DB_開発計画.md) §10.2）。
+
+| ゲート | 基準 |
+|---|---|
+| `python -m foreign.eval.retrieval` | **英語の問（EN 行）hit@5 100.0% / MRR 0.938・日本語の問（JA 行）hit@5 75.0% / MRR 0.604**（アンカー問 8＝最初の便の 8 文書・同じ問の日本語版と英語版。ミスは日本語の問の 2＝F02・F08〔言語をまたぐ問は語の一致が効かず、意味の近さだけで当てる〕。独語の問は 1 問だけ＝参考〔1 位〕。正解は、同じ事実を原文が述べている頁・条のどれでも。F01・F08 の正解の範囲と F08 の問の文面は 2026-12-06 に運営者が確認＝[残タスク §E-B57](docs/残タスク.md#e-b57)） |
+| `python -m foreign.eval.attribution_gate` | 帰属の取り違え 0（全断片の国・国際機関・発行機関・言語・発行日・文書種別・原本のホストが、人が確かめたラベルと同じ・原本の表紙の文字がその文書の断片にある・国／国際機関／発行機関で絞った検索に別の主体が混じらない） |
+| `python -m foreign.eval.layer_gate` | 公開以外 0・機密の自己試験で遮断（検索にも収録の一覧にも出ない）・layer の無い検索を拒む |
+| `python -m foreign.eval.mcp_smoke` | ツール 2 本・読み取り専用・layer 引数なし・説明文に国や機関のコードを列挙していない・返り値の出典と利用条件・fail-closed（収録に無い国・機関・期間の問は results が空で収録の一覧が返る＝日本・フランス・中国・国際機関の刊行物ほか 5 問） |
+| `python -m foreign.eval.concurrency` | 同時に流しても 1 本ずつと結果が同じ（アンカー問の全部〔日本語・英語・独語の版〕・国／国際機関・言語・文書種別・発行機関・分野タグの絞り込み・収録に無い国の問・収録の一覧を、1 本ずつと同時 3 本の 2 通りに流して返り値の全体が一致・捕捉ログの行が全部そろう） |
+
 ### 共通
 
 共通契約の単体テスト：`python -m polyarchy_common.tests.test_common`
@@ -185,5 +198,5 @@ Chroma 経路はバッチ2 段4〔2026-08-28〕で全廃＝v5 データは S3 `d
 > 改定の手順（アンカーは回帰を見つけるトリップワイヤ＝最大化する KPI ではない）：① 収録・評価問を足した変更でゲートを回し、
 > 正解が上位 5 件から外れた既存の問と、順位が下がった問を数える（`--dump-topk` の前後比較）② 外れ・下がりが主題適合の割り込み
 > （同じ主題を扱う新しい文書）か、検索の劣化かを問ごとに判断する ③ 主題適合なら基準値を実測に改め、本節の表・`release.sh` の既定値
-> （`REQUIRE_HIT5`・`REQUIRE_MRR`・審議会DB は `DELIB_REQUIRE_*`）を**同一コミット**で直し、経緯を残タスクの該当タスク（§E）に書く
+> （`REQUIRE_HIT5`・`REQUIRE_MRR`・審議会DB は `DELIB_REQUIRE_*`・海外政策文書DB は `FOREIGN_REQUIRE_*`）を**同一コミット**で直し、経緯を残タスクの該当タスク（§E）に書く
 > ④ 1 問に合わせた検索側の調整はしない（過適合）。過去の改定の経緯＝[アンカー改定の記録](docs/アンカー改定の記録_2026-10-09.md)。

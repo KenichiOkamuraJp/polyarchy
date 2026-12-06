@@ -34,6 +34,7 @@
     ├ systemd polyarchy-companies :8767  ← 企業情報DB（opt-in＝ENABLE_COMPANIES_APP・モデル不要・2026-09-22 配線・有効化は RUNBOOK §5「サービスを足す」）
     ├ systemd qdrant-deliberations :6340＋polyarchy-deliberations :8768  ← 審議会議事録DB（opt-in＝ENABLE_DELIBERATIONS_APP・モデルは ruri＋リランカー・データは束〔Qdrant のスナップショット〕・2026-10-04 配線・有効化は RUNBOOK §5）
     ├ systemd polyarchy-intlstats :8769  ← 海外統計DB（opt-in＝ENABLE_INTLSTATS_APP・モデル不要・2026-12-05 配線・登録簿が空の間は有効にしない・有効化は RUNBOOK §5）
+    ├ systemd qdrant-foreign :6350＋polyarchy-foreign :8770  ← 海外政策文書DB（opt-in＝ENABLE_FOREIGN_APP・埋め込みは多言語の重み・リランカーは政策主張DB と同じ・データは束〔Qdrant のスナップショット〕・2026-12-06 配線・有効化は RUNBOOK §5）
     ├ systemd polyarchy-fuelsync.timer → 捕捉ログ(燃料)を S3 へ（毎時・捕捉ログを持つ全サービス＝下の「捕捉ログの保持」）
     ├ systemd polyarchy-logprune.timer → 捕捉ログの30日超過分を削除（毎日・同じ全サービス）
     ├ systemd polyarchy-health.timer   → 毎分 /healthz → CloudWatch metric（運用設計 §1）
@@ -42,7 +43,7 @@
     ├ systemd polyarchy-updatecheck.timer → 提言新着＋統計取得元の変化を検知（毎日 06:10 JST）
     └ systemd polyarchy-dataapply.timer   → S3 release/data.json を検知→自動適用・失敗時は自動切り戻し（15 分毎・RUNBOOK §5）
   IAM instance role: S3 は最小権限（data/・code/・release/ は読取のみ／書込は ops/ と query_log/ だけ・Delete 無し＝2026-09-04 B17 (2)）・SSM 読取・CloudWatch。秘密は SSM Parameter Store（.env は運ばない）
-  S3: code/polyarchy.tar.gz ＋ data/{qdrant(v7 本線),chroma(v5 データ保管のみ・経路は全廃),bm25,pdfs,eval,catalog,query_log,stats/,companies/,intlstats/}
+  S3: code/polyarchy.tar.gz ＋ data/{qdrant(v7 本線),chroma(v5 データ保管のみ・経路は全廃),bm25,pdfs,eval,catalog,query_log,stats/,companies/,intlstats/,foreign/bundle/}
       ＋ release/data.json（リリースマニフェスト）＋ ops/{dashboard,report}/（運用の可視化）。監査用証跡は別バケット（trail.tf）・2 バケットとも TLS 強制のバケットポリシー（2026-10-18） ＋ data/stats/{registry,values,eval,query_log}（versioning ON）
 ```
 

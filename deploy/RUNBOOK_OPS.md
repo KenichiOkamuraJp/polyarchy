@@ -418,6 +418,22 @@ bash deploy/scripts/release.sh staging                     # 配る前の確認�
 - **公開ページ**＝原稿は系列を移す段で書く（`deploy/pages/` に置いたファイルは次の Pages の更新でそのまま公開される＝サービスが立つ前に置かない）。接続確認の後に Pages へ。
 - **コネクタ**＝有効にした後に作る。作った後はツールの定義を変えない（ルート CLAUDE.md §5）。
 
+### サービスを足す（foreign を有効にする・2026-12-06 配線）
+
+配線はコードに入っている（`ENABLE_FOREIGN_APP` の opt-in・既定 false）。手順は上の companies と同じ型で、名前を置き換える（`companies`→`foreign`・ポート :8767→:8770・SSM `foreign_http_path`／`auth_aud_foreign`・env `ENABLE_FOREIGN_APP`／`TUNNEL_HOST_FOREIGN`／`AUTH_AUD_FOREIGN`）。作りは deliberations と同じ（専用の Qdrant＋束）＝違うところ・気をつけるところ：
+
+- ★**配線入りのコードの最初の配布から、多言語の埋め込みの重みが要る（フラグが false でも）**：重みの版は `polyarchy_retrieval/models.py` の `PINNED_REVISIONS` にあり、上り（`upload_to_s3.sh`）と箱の事前 DL はこの表の全部を対象にする。上りは手元の HF のキャッシュから S3 `data/models/` へ運ぶ（HF へ取りに行かない）＝**配布用の env の HF のキャッシュにその版が無いと、ゲートが全部通った後の上りで止まる**（S3 は前の版のまま・箱は動かない）。配布の前に、ゲートを回す env で 1 回読み込んでキャッシュに置く（`python -c "from polyarchy_retrieval.models import HF_EMBEDDING_MODELS as m; m['multilingual_e5_base_pfx']()"`＝固定の版を HF から取る・約 1.1 GB）。箱のディスクも同じだけ増える。
+- **配布は 2 回に分ける**（deliberations と同じ理由＝自動適用のスクリプトの変更は次の次の配布から効く）：フラグを false のまま配線入りのコードを 1 回配布 → ダッシュボードで版一致を確認 → フラグを立てて 2 回目。1 回目の後に見ること＝既存のサービスが不変・箱に `polyarchy-foreign`／`qdrant-foreign` の unit が無い。
+- **terraform（手順 5）は 2 回目の `release.sh` の直前**（ロググループを先に作る・health-foreign の ALARM は 2 回目の適用までの間だけ）。フラグが false のままでも、箱ロールの `data/foreign/query_log/*` の書込先と S3 のライフサイクルの規則は足される。
+- **配布用のクローンに、このサービスのデータと専用の Qdrant が要る**：`release.sh` は手元の専用の Qdrant（`FOREIGN_QDRANT_URL`・既定 `http://localhost:6350`・コンテナ `qdrant-foreign`＝マウント元は配布用のクローンの `foreign/data/qdrant`・Qdrant の版は箱と同じ）のコレクション `foreign_v1` を測り、束を書き出す。配布用のクローンで収集（`python -m foreign.ingest.collect`）→ 抽出（`build`）→ 取り込み（`qdrant_ingest`）を流す（[foreign/CLAUDE.md](../foreign/CLAUDE.md)。原本は発行した主体のサイトから取り直す＝取れない主体が出たら止めて、突破しない）。配る前の確認がマウント元と応答を照合する。
+- **データは束で運ぶ**：S3 `data/foreign/bundle/`（Qdrant のスナップショット＋語彙・最初の便で約 154 MB）。箱の bootstrap が専用の Qdrant を上げた後、束が前回の復元から変わったか、コレクションが欠けたときだけ復元する（`foreign.ops.bundle restore --if-changed`）。書き出しの側も、索引の中身が前回の束と同じなら束に触れない。収録の一覧（主体・文書・利用条件）は索引から組み立てる＝束のほかに運ぶファイルは無い。
+- **箱のメモリ**：MCP（開発機の実測で 1 プロセス 約 1.95 GB＝政策主張DB と同じ測り方の 2.33 GB より小さい・[開発計画](../docs/海外政策文書DB_開発計画.md) §10.5）＋専用の Qdrant（小さい）。有効にした配布の後に、ダッシュボード①のメモリの 2 行（polyarchy-foreign・qdrant-foreign）と箱全体の空きを見る。
+- **ログインを受け持つ IdP**：Resource indicator に実 URL（ホスト＋秘密パス）を足す＝`AUTH_AUD_FOREIGN` と同じ文字列（三点一致）。設定は箱が使っている環境（Production）に（上の companies の手順 4 の★）。
+- **guard**＝`RL_HOSTS` に既存の全ホストと `foreign.<domain>` を並べる（`cloudflare-guard.sh` 冒頭の例）。
+- **公開ページ**＝まだ無い。有効にする配布の前に、公開ページ・入口・利用規約・プライバシーポリシー（捕捉ログの記載）に足す（`deploy/pages/` に置いたファイルは次の Pages の更新でそのまま公開される＝サービスが立つ前に置かない）。接続確認の後に Pages へ。
+- **コネクタ**＝有効にした後に作る。作った後はツールの定義を変えない（ルート CLAUDE.md §5・記録は `polyarchy_common/tests/tool_definitions/foreign.json`）。
+- **中継の口**（PROD_MIGRATION §2.6）＝サーバの側のポートは 8870（公開の口＋100）。箱のセキュリティグループの規則（`network.tf`）が通す範囲には入っていない＝中継で出すなら、その規則を直す変更を別に行う。
+
 ### 配布用のクローンを開発用と分ける（推奨・2026-09-19）
 
 `release.sh` が箱へ送るコードは **git の追跡ファイルだけ（`git archive HEAD`）**（2026-10-09〜・`upload_to_s3.sh`。それまでは作業フォルダを

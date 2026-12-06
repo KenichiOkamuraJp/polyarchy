@@ -59,7 +59,7 @@ data_syncs() {
     --exclude "qdrant/*" \
     --exclude "*.bak" --exclude "*.bak[0-9]" \
     --exclude "*.phase11*.bak" \
-    --exclude "eval/results/*" --exclude "stats/*" --exclude "companies/*" --exclude "deliberations/*" --exclude "intlstats/*" --exclude "query_log/*" \
+    --exclude "eval/results/*" --exclude "stats/*" --exclude "companies/*" --exclude "deliberations/*" --exclude "intlstats/*" --exclude "foreign/*" --exclude "query_log/*" \
     --exclude "cache/*"  # 箱で作る（新着チェックの結果 等）＝手元の古い値を S3 に載せると bootstrap の同期が箱の最新を上書きする（2026-10-02）
 
   # stats（統計参照DB）のデータ＝S3 `data/stats/`（共通契約 §4）。registry（git 追跡・2MB）＋values（88MB）＋eval を運ぶ。
@@ -91,6 +91,14 @@ data_syncs() {
   if [[ -f "$REPO_DIR/deliberations/data/bundle/deliberations_v1/bundle.json" ]]; then
     say_sync "[upload] deliberations の束 → s3://$BUCKET/$DATA_PREFIX/deliberations/bundle/"
     data_sync "$REPO_DIR/deliberations/data/bundle/" "deliberations/bundle/" \
+      --delete --exclude ".restored_*"
+  fi
+
+  # foreign（海外政策文書DB）のデータ＝S3 `data/foreign/bundle/`（Qdrant のスナップショット＋語彙＝foreign.ops.bundle export が
+  # release.sh の中で作る）。束が無い環境では何もしない。--delete は bundle/ の中だけ（親の data/foreign/ には箱の捕捉ログが入る）。
+  if [[ -f "$REPO_DIR/foreign/data/bundle/foreign_v1/bundle.json" ]]; then
+    say_sync "[upload] foreign の束 → s3://$BUCKET/$DATA_PREFIX/foreign/bundle/"
+    data_sync "$REPO_DIR/foreign/data/bundle/" "foreign/bundle/" \
       --delete --exclude ".restored_*"
   fi
 }

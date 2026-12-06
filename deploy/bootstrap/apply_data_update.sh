@@ -3,7 +3,7 @@
 # トリガ＝S3 release/data.json（release.sh がゲート全 PASS 時にのみ書く）。前回適用と同じなら何もしない。
 #
 # 工程（2026-09-03 改訂＝コード自動反映＋自動切り戻し・残タスク B15 論点1）:
-#   ① 退避   ＝現行のデータ（qdrant・catalog/bm25/eval・stats registry/values・companies store・deliberations の束と専用 qdrant・intlstats registry/values）を $RB_DIR へ rsync
+#   ① 退避   ＝現行のデータ（qdrant・catalog/bm25/eval・stats registry/values・companies store・deliberations の束と専用 qdrant・intlstats registry/values・foreign の束と専用 qdrant）を $RB_DIR へ rsync
 #              （稼働中に 1 回目→停止後に差分の 2 回目＝停止時間を伸ばさず整合コピー）。現行の code tar も prev として保持。
 #   ② 反映   ＝サービス停止 → code tar 再展開（★bootstrap はコードを更新しないため apply が行う＝旧地雷の解消）
 #              → qdrant ミラー同期（--delete）→ bootstrap 再走行（データ差分 sync・pip 再解決・ユニット設置・qdrant とアプリの上げ直し）
@@ -11,7 +11,7 @@
 #              → ★入口：bootstrap が /etc/cloudflared/config.yml を書き換えていた（ingress の追加・削除）ときだけ cloudflared も再起動
 #                （数秒の断。通常のデータ更新では config が変わらない＝入口を揺らさない。2026-09-22 staging 実測＝再起動しないと
 #                 新ホストは 25 分以上 404 のまま・切り戻し経路でも同じ判定）
-#   ③ 検証   ＝qdrant 応答待ち → 箱上 smoke（recommendations＋stats＋companies〔有効時〕＋deliberations〔有効時〕＋intlstats〔有効時〕）
+#   ③ 検証   ＝qdrant 応答待ち → 箱上 smoke（recommendations＋stats＋companies〔有効時〕＋deliberations〔有効時〕＋intlstats〔有効時〕＋foreign〔有効時〕）
 #              → 稼働中の各サービスの /healthz が 200（配った形＝unit・env・HTTP の待受・認証の装着を通るのはこちらだけ）
 #   ④ 判定   ＝PASS：マーク更新（status=APPLIED）・メトリクス dataapply=1
 #              FAIL：**自動切り戻し**＝停止 → ①の退避を書き戻し（qdrant はミラー）→ prev tar 再展開＋pip＋unit（旧版と違うものだけ置き直す）→ 再起動 → smoke 再実行
@@ -80,6 +80,10 @@ DELIB_ON=0; [[ "${ENABLE_DELIBERATIONS_APP:-false}" == "true" ]] && DELIB_ON=1
 # intlstats（海外統計DB）も opt-in。データ＝登録簿・値・評価問（統計参照DB と同じ作り）。
 INTL_EXCL=(--exclude=query_log/ --exclude=cache/)
 INTL_ON=0; [[ "${ENABLE_INTLSTATS_APP:-false}" == "true" ]] && INTL_ON=1
+# foreign（海外政策文書DB）も opt-in。データ＝束（bundle/）＋専用 Qdrant のストレージ（qdrant/）＋復元の印（審議会議事録DB と同じ作り＝
+# qdrant-foreign.service・:6350）。捕捉ログとスナップショットの作業場は除外。
+FOREIGN_EXCL=(--exclude=query_log/ --exclude=qdrant_snapshots/ --exclude=cache/)
+FOREIGN_ON=0; [[ "${ENABLE_FOREIGN_APP:-false}" == "true" ]] && FOREIGN_ON=1
 snapshot_data() { # 現行データ → ${RB_DIR}（--delete＝前回退避の残骸を残さない）。戻り値＝rsync の合否
   rsync -a --delete "${REC_EXCL[@]}"   "$APP_DIR/data/"        "$RB_DIR/recommendations_data/" || return 1
   if [[ -d "$REPO_DIR/stats/data" ]]; then
@@ -93,6 +97,9 @@ snapshot_data() { # 現行データ → ${RB_DIR}（--delete＝前回退避の�
   fi
   if [[ "$INTL_ON" == 1 && -d "$REPO_DIR/intlstats/data" ]]; then
     rsync -a --delete "${INTL_EXCL[@]}" "$REPO_DIR/intlstats/data/" "$RB_DIR/intlstats_data/" || return 1
+  fi
+  if [[ "$FOREIGN_ON" == 1 && -d "$REPO_DIR/foreign/data" ]]; then
+    rsync -a --delete "${FOREIGN_EXCL[@]}" "$REPO_DIR/foreign/data/" "$RB_DIR/foreign_data/" || return 1
   fi
   return 0
 }
@@ -112,6 +119,10 @@ restore_data() { # $RB_DIR → 現行（除外パターンは受け側でも保�
   if [[ "$INTL_ON" == 1 && -d "$RB_DIR/intlstats_data" ]]; then
     rsync -a --delete "${INTL_EXCL[@]}" "$RB_DIR/intlstats_data/" "$REPO_DIR/intlstats/data/" || warn "intlstats データの書き戻しで rsync エラー"
     chown -R polyarchy:polyarchy "$REPO_DIR/intlstats/data"
+  fi
+  if [[ "$FOREIGN_ON" == 1 && -d "$RB_DIR/foreign_data" ]]; then
+    rsync -a --delete "${FOREIGN_EXCL[@]}" "$RB_DIR/foreign_data/" "$REPO_DIR/foreign/data/" || warn "foreign データの書き戻しで rsync エラー"
+    chown -R polyarchy:polyarchy "$REPO_DIR/foreign/data"
   fi
   chown -R polyarchy:polyarchy "$APP_DIR/data" "$REPO_DIR/stats/data"
 }
@@ -155,6 +166,7 @@ svc_stop()  {
   [[ "$COMPANIES_ON" == 1 ]] && systemctl stop polyarchy-companies
   [[ "$DELIB_ON" == 1 ]] && systemctl stop polyarchy-deliberations qdrant-deliberations
   [[ "$INTL_ON" == 1 ]] && systemctl stop polyarchy-intlstats
+  [[ "$FOREIGN_ON" == 1 ]] && systemctl stop polyarchy-foreign qdrant-foreign
   return 0
 }
 # 入口（cloudflared）＝config.yml が「いま動いているプロセスが読んだ内容」から変わったときだけ再起動する。
@@ -203,6 +215,12 @@ svc_start() { # qdrant → 応答待ち（最長 300 秒）→ アプリ → 入
     for _ in $(seq 1 24); do curl -fsS -m 3 http://127.0.0.1:6340/collections >/dev/null 2>&1 && break; sleep 5; done
     systemctl "$dverb" polyarchy-deliberations || ok=0
   fi
+  if [[ "$FOREIGN_ON" == 1 ]]; then
+    local fverb=restart
+    if qdrant_live qdrant-foreign 6350; then fverb=start; else systemctl restart qdrant-foreign || ok=0; fi
+    for _ in $(seq 1 24); do curl -fsS -m 3 http://127.0.0.1:6350/collections >/dev/null 2>&1 && break; sleep 5; done
+    systemctl "$fverb" polyarchy-foreign || ok=0
+  fi
   reload_ingress
   [[ "$ok" == 1 ]]
 }
@@ -217,7 +235,7 @@ wait_healthz() { # $1=名前 $2=port → 0/1
   warn "$1 の /healthz（:$2）が 300 秒以内に 200 を返さない（unit・env・認証の配線を journalctl -u で確認）"
   return 1
 }
-smoke() { # 箱上 smoke（recommendations＋stats＋companies〔有効時〕＋deliberations〔有効時〕＋intlstats〔有効時〕）＋稼働中の /healthz。戻り値＝合否。訓練フラグがあれば FAIL 扱い
+smoke() { # 箱上 smoke（recommendations＋stats＋companies〔有効時〕＋deliberations〔有効時〕＋intlstats〔有効時〕＋foreign〔有効時〕）＋稼働中の /healthz。戻り値＝合否。訓練フラグがあれば FAIL 扱い
   local ok=1
   sudo -u polyarchy bash -lc "cd $REPO_DIR; PYTHONPATH=$REPO_DIR HF_HOME=$HF_HOME HF_HUB_OFFLINE=1 COLLECTION_NAME=$COLLECTION_NAME VECTOR_BACKEND=${VECTOR_BACKEND:-qdrant} $PY -m recommendations.eval.mcp_smoke" || ok=0
   sudo -u polyarchy bash -lc "cd $REPO_DIR; PYTHONPATH=$REPO_DIR $PY -m stats.eval.mcp_smoke" || ok=0
@@ -230,11 +248,15 @@ smoke() { # 箱上 smoke（recommendations＋stats＋companies〔有効時〕＋
   if [[ "$INTL_ON" == 1 ]]; then
     sudo -u polyarchy bash -lc "cd $REPO_DIR; PYTHONPATH=$REPO_DIR $PY -m intlstats.eval.mcp_smoke" || ok=0
   fi
+  if [[ "$FOREIGN_ON" == 1 ]]; then
+    sudo -u polyarchy bash -lc "cd $REPO_DIR; PYTHONPATH=$REPO_DIR HF_HOME=$HF_HOME HF_HUB_OFFLINE=1 FOREIGN_QDRANT_URL=http://127.0.0.1:6350 $PY -m foreign.eval.mcp_smoke" || ok=0
+  fi
   wait_healthz mcp 8765 || ok=0
   if [[ "${ENABLE_STATS_APP:-false}" == "true" ]]; then wait_healthz stats 8766 || ok=0; fi
   if [[ "$COMPANIES_ON" == 1 ]]; then wait_healthz companies 8767 || ok=0; fi
   if [[ "$DELIB_ON" == 1 ]]; then wait_healthz deliberations 8768 || ok=0; fi
   if [[ "$INTL_ON" == 1 ]]; then wait_healthz intlstats 8769 || ok=0; fi
+  if [[ "$FOREIGN_ON" == 1 ]]; then wait_healthz foreign 8770 || ok=0; fi
   if [[ -e "$DRILL_FLAG" ]]; then warn "訓練フラグ $DRILL_FLAG あり＝smoke を FAIL 扱いにする（演習）"; ok=0; fi
   [[ "$ok" == 1 ]]
 }
@@ -281,7 +303,7 @@ apply_new() { # 各段は失敗したら即 return 1（set +e の下で呼ぶた
   chown -R polyarchy:polyarchy "$APP_DIR/data"
   bash "$REPO_DIR/deploy/bootstrap/bootstrap.sh" || { warn "bootstrap 再走行に失敗"; return 1; }
   svc_start || { warn "qdrant が起動しない"; return 1; }
-  log "③ 箱上 smoke（recommendations＋stats＋companies〔有効時〕＋deliberations〔有効時〕＋intlstats〔有効時〕）＋稼働中の /healthz"
+  log "③ 箱上 smoke（recommendations＋stats＋companies〔有効時〕＋deliberations〔有効時〕＋intlstats〔有効時〕＋foreign〔有効時〕）＋稼働中の /healthz"
   smoke
 }
 set +e

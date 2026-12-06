@@ -41,6 +41,8 @@ locals {
     tunnel_host_deliberations = var.tunnel_hostname_deliberations
     enable_intlstats_app      = var.enable_intlstats_app
     tunnel_host_intlstats     = var.tunnel_hostname_intlstats
+    enable_foreign_app        = var.enable_foreign_app
+    tunnel_host_foreign       = var.tunnel_hostname_foreign
     mcp_http_host             = var.mcp_http_host
     install_dir               = "/opt/polyarchy"
     hf_home                   = "/opt/polyarchy/models"

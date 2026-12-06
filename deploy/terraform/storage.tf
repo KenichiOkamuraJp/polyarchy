@@ -11,6 +11,7 @@ locals {
     { id = "companies-query-log-retention-30d", prefix = "companies/query_log/" },
     { id = "deliberations-query-log-retention-30d", prefix = "deliberations/query_log/" },
     { id = "intlstats-query-log-retention-30d", prefix = "intlstats/query_log/" },
+    { id = "foreign-query-log-retention-30d", prefix = "foreign/query_log/" },
   ]
 }
 

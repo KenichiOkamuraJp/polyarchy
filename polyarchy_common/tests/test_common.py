@@ -10,7 +10,7 @@ from pathlib import Path
 
 # MCP サービス（＝リポジトリ直下のサービスのフォルダ）。サービスを足したらここに足す＝下の検査（ツールの定義の記録・購読の口・
 # 捕捉ログ・git の追跡・入口の引数ほか）が新しいサービスにも掛かる。
-SERVICES = ("recommendations", "stats", "companies", "deliberations", "intlstats")
+SERVICES = ("recommendations", "stats", "companies", "deliberations", "intlstats", "foreign")
 
 
 def test_metadata_core_validate():
@@ -382,12 +382,16 @@ def test_usage_report_aggregate():
         ("intlstats", {"ts": "2026-08-19T15:02:00", "tool": "lookup_panel", "period": "2024", "region": "USA", "source": "mcp",
                        "found": False, "reason": "no_series", "n_errors": 1}),
         ("intlstats", {"ts": "2026-08-19T15:03:00", "tool": "list_datasets", "result_count": 0, "source": "mcp"}),
+        # 海外政策文書DB＝捕捉の形は審議会DB と同じ（tool・引数・hits）。統計参照DB の欄に数えない
+        ("foreign", {"ts": "2026-08-19T16:00:00", "tool": "search_foreign_policy_docs", "query": secret, "countries": ["FRA"], "hits": 0}),
+        ("foreign", {"ts": "2026-08-19T16:01:00", "tool": "list_foreign_orgs", "hits": 6}),
     ]
     rows = aggregate(recs)
     assert len(rows) == 1 and rows[0]["week"] == "2026-W34"
     w = rows[0]
-    assert w["total"] == 19 and w["recommendations"] == 3 and w["stats"] == 6 and w["companies"] == 5 and w["users"] == 1
-    assert w["by_source"] == {"app_chat": 1, "mcp": 11, "mcp_list_orgs": 1, "unknown": 6}
+    assert w["total"] == 21 and w["recommendations"] == 3 and w["stats"] == 6 and w["companies"] == 5 and w["users"] == 1
+    assert w["by_source"] == {"app_chat": 1, "mcp": 11, "mcp_list_orgs": 1, "unknown": 8}
+    assert w["foreign"] == 2 and w["foreign_zero"] == 1 and w["foreign_list"] == 1
     assert w["intlstats"] == 4 and w["intlstats_find"] == 1 and w["intlstats_find_zero"] == 1 and w["intlstats_list"] == 1
     assert w["intlstats_lookup"] == 2 and w["intlstats_found_false"] == 2
     assert w["intlstats_nf_reasons"] == {"panel:no_series": 1, "region_not_available": 1}
@@ -413,7 +417,7 @@ def test_usage_report_aggregate():
     old = [{"week": "2026-W30", "total": 100}, {"week": "2026-W34", "total": 3}]
     merged = merge_weekly(old, rows)
     assert [r["week"] for r in merged] == ["2026-W30", "2026-W34"]
-    assert merged[1]["total"] == 19                                    # 増えた再計算は置換
+    assert merged[1]["total"] == 21                                    # 増えた再計算は置換
     shrunk = merge_weekly(merged, [{"week": "2026-W30", "total": 2}])
     assert shrunk[0]["total"] == 100                                   # 痩せた再計算は既存優先
 
@@ -454,7 +458,8 @@ def test_usage_report_people():
                      "stats": {"calls": 6, "users": 2, "list_only_users": 0},
                      "companies": {"calls": 1, "users": 1, "list_only_users": 1},
                      "deliberations": {"calls": 1, "users": 1, "list_only_users": 1},
-                     "intlstats": {"calls": 0, "users": 0, "list_only_users": 0}}}, w["people"]
+                     "intlstats": {"calls": 0, "users": 0, "list_only_users": 0},
+                     "foreign": {"calls": 0, "users": 0, "list_only_users": 0}}}, w["people"]
     assert w["people_ext"] == {
         "calls": 5, "users": 3, "users_new": 2, "user_calls_max": 2, "user_calls_median": 2.0,
         "clients": {"claude": {"calls": 2, "users": 1}, "chatgpt": {"calls": 1, "users": 1}},
@@ -462,7 +467,8 @@ def test_usage_report_people():
                      "stats": {"calls": 2, "users": 1, "list_only_users": 0},
                      "companies": {"calls": 1, "users": 1, "list_only_users": 1},
                      "deliberations": {"calls": 1, "users": 1, "list_only_users": 1},
-                     "intlstats": {"calls": 0, "users": 0, "list_only_users": 0}}}, w["people_ext"]
+                     "intlstats": {"calls": 0, "users": 0, "list_only_users": 0},
+                     "foreign": {"calls": 0, "users": 0, "list_only_users": 0}}}, w["people_ext"]
     assert rows["2026-W31"]["people"]["users_new"] is None            # 遡る分のログが無い週は数えない
     assert aggregate(recs)[-1]["people_ext"] is None                  # 運営者の指定なし＝除いた数字は作らない
 
@@ -479,16 +485,17 @@ def test_usage_report_people():
         assert h not in dump and h not in page and h not in dash, "利用者ハッシュが出力に出ている"
     assert "直近の完了した週（2026-W34" in page                       # 月曜の朝の生成で、始まったばかりの週を見出しにしない
     assert "今週（途中・2026-W34" in render_html([w], {}, [], "2026-08-21T00:00:00")                    # 完了した週が無ければ今週
-    assert "<td>2026-W34</td><td>4</td><td>3</td><td>2・2・1・1・0</td><td>2</td><td>55%</td><td>0・0・1・1・0</td><td>1・1・0・0</td><td>5</td><td>3</td><td>2</td><td>1・1・1・1・0</td><td>1・1・0・0</td>" in page, page
+    assert "<td>2026-W34</td><td>4</td><td>3</td><td>2・2・1・1・0・0</td><td>2</td><td>55%</td><td>0・0・1・1・0・0</td><td>1・1・0・0</td><td>5</td><td>3</td><td>2</td><td>1・1・1・1・0・0</td><td>1・1・0・0</td>" in page, page
     assert "<td>2026-W31</td><td>1</td><td>—</td>" in page and "<th>経路別の利用者</th>" in page
-    cols = "<th>companies</th><th>deliberations</th><th>intlstats</th>"
+    cols = "<th>companies</th><th>deliberations</th><th>intlstats</th><th>foreign</th>"
     assert cols in page and cols in dash
-    assert "<td>2026-W34</td><td>12</td><td>3</td><td>7</td><td>1</td><td>1</td><td>0</td><td>4</td><td>5</td><td>3</td>" in dash, dash
+    assert "<td>2026-W34</td><td>12</td><td>3</td><td>7</td><td>1</td><td>1</td><td>0</td><td>0</td><td>4</td><td>5</td><td>3</td>" in dash, dash
     # サービスを足す前に蓄積した週の行（そのサービスの欄が無い）も表に出る＝0 と読む
     before = _json.loads(_json.dumps(w))
     for k in ("people", "people_ext"):
         del before[k]["services"]["intlstats"]
-    assert "<td>2・2・1・1・0</td>" in render_html([before], {}, [], "2026-08-24T00:20:00")
+        del before[k]["services"]["foreign"]
+    assert "<td>2・2・1・1・0・0</td>" in render_html([before], {}, [], "2026-08-24T00:20:00")
     old_style = [{"week": "2026-W20", "week_start": "2026-05-11", "total": 9, "recommendations": 4, "stats": 5, "users": 1, "by_source": {},
                   "recommendations_zero": 0, "recommendations_low": 0, "recommendations_orgs_filter": 0, "recommendations_period_filter": 0,
                   "stats_find": 0, "stats_find_zero": 0, "stats_find_filtered": 0, "stats_lookup": 0, "stats_found_false": 0,
@@ -625,6 +632,36 @@ def test_ops_dashboard_memory_and_fuelsync():
         assert od._jst("2026-10-01T22:28:00+09:00") == "2026-10-01T22:28:00+09:00" and od._jst("") == "" and od._jst("—") == "—"
     finally:
         od.MEMINFO_PATH, od.CGROUP_ROOT, od.FUELSYNC_DIR, od.subprocess.run, od.shutil.which, od.companies_enabled = saved
+
+
+def test_ops_dashboard_foreign_only_when_enabled():
+    """海外政策文書DB（opt-in）も、有効にした箱だけダッシュボードに出る＝ユニット（MCP と専用 Qdrant の 2 つ＝メモリの行も同じ一覧）・
+    healthz の宛先・収録の規模（配布された束の点の数）が、同じ判定（env の ENABLE_FOREIGN_APP）で揃う。"""
+    import json
+    import os
+    import tempfile
+    from pathlib import Path
+    from polyarchy_common import ops_dashboard as od, usage_report as ur
+
+    saved_env, saved_path = os.environ.get("ENABLE_FOREIGN_APP"), od.FOREIGN_BUNDLE_PATH
+    try:
+        os.environ.pop("ENABLE_FOREIGN_APP", None)
+        assert not set(od.FOREIGN_UNITS) & set(od.optional_units()) and ur.HEALTHZ_FOREIGN not in ur.healthz_targets()
+        assert "foreign_points" not in od.data_scale() and "foreign 収録" not in od.render("2026-12-06T12:00:00+09:00", "test")
+        os.environ["ENABLE_FOREIGN_APP"] = "true"
+        assert od.FOREIGN_UNITS == ("polyarchy-foreign", "qdrant-foreign") and set(od.FOREIGN_UNITS) <= set(od.optional_units())
+        assert ur.HEALTHZ_FOREIGN in ur.healthz_targets()
+        od.FOREIGN_BUNDLE_PATH = Path(tempfile.mkdtemp()) / "bundle.json"
+        assert "<tr><th>foreign 収録</th><td>— 断片</td></tr>" in od.render("2026-12-06T12:00:00+09:00", "test")   # 束がまだ無い箱は「—」
+        od.FOREIGN_BUNDLE_PATH.write_text(json.dumps({"collection": "foreign_v1", "points": 802}), encoding="utf-8")
+        assert od.data_scale()["foreign_points"] == 802
+        assert "<tr><th>foreign 収録</th><td>802 断片</td></tr>" in od.render("2026-12-06T12:00:00+09:00", "test")
+    finally:
+        od.FOREIGN_BUNDLE_PATH = saved_path
+        if saved_env is None:
+            os.environ.pop("ENABLE_FOREIGN_APP", None)
+        else:
+            os.environ["ENABLE_FOREIGN_APP"] = saved_env
 
 
 def test_ops_dashboard_optional_services_only_when_enabled():
@@ -869,7 +906,7 @@ def test_box_service_list_aligned():
     root = Path(__file__).resolve().parents[2]
     read = lambda p: (root / p).read_text(encoding="utf-8")   # noqa: E731
     svcs = {m.lower() for m in re.findall(r"^ENABLE_(\w+)_APP=", read("deploy/terraform/user_data.sh.tftpl"), re.M)} - {"web"}
-    assert svcs == {"stats", "companies", "deliberations", "intlstats"}, svcs   # サービスを足したら、この関数の各所にも揃える
+    assert svcs == {"stats", "companies", "deliberations", "intlstats", "foreign"}, svcs   # サービスを足したら、この関数の各所にも揃える
     apply, health = read("deploy/bootstrap/apply_data_update.sh"), read("deploy/bootstrap/health_metric.sh")
     files = {"fuelsync": read("deploy/bootstrap/fuelsync.sh"), "logprune": read("deploy/bootstrap/logprune.sh"),
              "cwagent": read("deploy/bootstrap/cloudwatch-agent.json"), "alarm": read("deploy/terraform/observability.tf"),
@@ -878,7 +915,7 @@ def test_box_service_list_aligned():
     for s in sorted(svcs):
         checks = {
             "apply の停止": re.search(rf"systemctl stop [^\n]*\bpolyarchy-{s}\b", apply),
-            "apply の起動": re.search(rf'systemctl (?:restart|"\$d?verb") [^\n]*\bpolyarchy-{s}\b', apply),   # svc_start は restart か start
+            "apply の起動": re.search(rf'systemctl (?:restart|"\$[a-z]?verb") [^\n]*\bpolyarchy-{s}\b', apply),   # svc_start は restart か start
             "apply の smoke": f"-m {s}.eval.mcp_smoke" in apply,
             "apply の退避": f'"$REPO_DIR/{s}/data/"' in apply,
             "fuelsync": f"sync_one {s} " in files["fuelsync"],
@@ -1748,14 +1785,14 @@ def test_tools_run_concurrently_up_to_the_limit():
     assert "tool_concurrency(" in src and "concurrency=" in src, "serve が数を読んで渡す"
     assert inspect.signature(mcp_http.serve_streamable_http).parameters["parallel_safe"].default is False   # 既定は宣言なし
 
-    # ⑤ 配線：宣言は文書検索の 2 サービスだけ（同時に流しても結果が同じことをゲート＝各 eval/concurrency で確かめたもの）
-    serving = {"recommendations": True, "deliberations": True, "stats": False, "companies": False, "intlstats": False}
+    # ⑤ 配線：宣言は文書検索のサービスだけ（同時に流しても結果が同じことをゲート＝各 eval/concurrency で確かめたもの）
+    serving = {"recommendations": True, "deliberations": True, "foreign": True, "stats": False, "companies": False, "intlstats": False}
     for svc, safe in serving.items():
         s = (root / svc / "serving/mcp_server.py").read_text(encoding="utf-8")
         assert ("parallel_safe=True" in s) == safe, svc
         assert (root / svc / "eval/concurrency.py").exists() == safe, f"{svc} の同時実行のゲート"
-    units = {"polyarchy-mcp": True, "polyarchy-deliberations": True, "polyarchy-stats": False, "polyarchy-companies": False,
-             "polyarchy-intlstats": False}
+    units = {"polyarchy-mcp": True, "polyarchy-deliberations": True, "polyarchy-foreign": True, "polyarchy-stats": False,
+             "polyarchy-companies": False, "polyarchy-intlstats": False}
     for u, on in units.items():
         t = (root / f"deploy/systemd/{u}.service").read_text(encoding="utf-8")
         m = re.search(r"^Environment=MCP_TOOL_CONCURRENCY=(\d+)$", t, re.M)
@@ -1763,7 +1800,7 @@ def test_tools_run_concurrently_up_to_the_limit():
     # 同時実行のゲートは release.sh が回し、README「品質の担保」に載っている
     rel = (root / "deploy/scripts/release.sh").read_text(encoding="utf-8")
     readme = (root / "README.md").read_text(encoding="utf-8")
-    for g in ("recommendations.eval.concurrency", "deliberations.eval.concurrency"):
+    for g in ("recommendations.eval.concurrency", "deliberations.eval.concurrency", "foreign.eval.concurrency"):
         assert f"python -m {g}" in rel and f"python -m {g}" in readme, g
 
 
@@ -1809,6 +1846,207 @@ def test_tokenizer_tagger_per_thread():
         tk._LOCAL = saved_local if saved_local is not None else threading.local()
     assert out == [["経団連", "は", "提言", "した"]] * 9, out
     assert len(made) == 3 and len(set(made)) == 3, made                               # スレッドごとに 1 つ・使い回す
+
+
+def test_bm25_tokenizer_is_chosen_by_name():
+    """BM25 の語の分け方は名前で選ぶ（2026-12-06・海外政策文書DB の M1）。既定は日本語の分かち書き（"ja"）のまま＝日本語の文書の
+    サービスは何も渡さなければ今までと同じ。空白と小文字化（"simple"）は英独語などの文書むけ。語彙（取込）とクエリ（検索）で分け方が
+    違うと、当たるはずの語が当たらず黙って順位が変わる＝既定でない語彙には名前を残し、読み込みで照合して止める。既定の語彙には
+    名前を書かない（既存のサイドカーの中身を変えない）。"""
+    import gzip
+    import inspect
+    import sys
+    import tempfile
+    import threading
+    import types
+    from importlib.util import find_spec
+
+    from polyarchy_retrieval import tokenizer as tk
+    assert tk.tokenize_simple("Pillars of the UK's Space-Strategy (2021): £5 billion") == [
+        "pillars", "of", "the", "uk", "s", "space", "strategy", "2021", "5", "billion"]
+    assert tk.tokenize_simple("Raumfahrtstrategie der Bundesregierung – neun Handlungsfelder; Schlüsselprojekte") == [
+        "raumfahrtstrategie", "der", "bundesregierung", "neun", "handlungsfelder", "schlüsselprojekte"]
+    assert tk.tokenize_simple("英国の柱（pillars）は何か") == ["英国の柱", "pillars", "は何か"]        # 日本語は 1 続きが 1 語（当たらないだけ）
+    assert tk.tokenize_simple("space_traffic  \n") == ["space", "traffic"] and tk.tokenize_simple("") == []
+    assert tk.TOKENIZERS["ja"] is tk.tokenize_ja and tk.get_tokenizer("simple") is tk.tokenize_simple
+    try:
+        tk.get_tokenizer("english")
+        raise AssertionError("知らない名前を通した")
+    except ValueError:
+        pass
+
+    if find_spec("qdrant_client") is None or find_spec("rank_bm25") is None:   # 文書検索の依存の無い env（統計だけ）ではここまで
+        return
+    from polyarchy_retrieval import bm25
+    for fn in (bm25.BM25Index.__init__, bm25.build_sparse_bm25, bm25.QdrantBM25.__init__):
+        assert inspect.signature(fn).parameters["tokenizer"].default == "ja", fn                 # 既定は変えない
+    docs = ["The four Pillars of the strategy", "Collision avoidance services for spacecraft", "月面の原子炉"]
+    idx = bm25.BM25Index(["a", "b", "c"], docs, ["x", "y", "z"], tokenizer="simple")
+    assert idx.search("pillars", 1) == ["a"] and idx.search("COLLISION Avoidance", 1) == ["b"]    # 大文字小文字を問わず当たる
+
+    class FakeQC:
+        def update_vectors(self, collection, points, wait):
+            pass
+
+        def count(self, collection, exact):
+            return types.SimpleNamespace(count=len(docs))
+
+    class FakeStore:
+        qc = FakeQC()
+
+        def collection(self, corpus):
+            return corpus
+
+        def get_all(self, corpus):
+            return {"ids": [1, 2, 3], "documents": docs}
+
+    class FakeTagger:
+        def __call__(self, text):
+            return [types.SimpleNamespace(surface=w) for w in text.split()]
+
+    saved_mod, saved_local = sys.modules.get("fugashi"), tk._LOCAL
+    sys.modules["fugashi"] = types.SimpleNamespace(Tagger=FakeTagger)
+    tk._LOCAL = threading.local()
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            p_ja, p_simple = Path(d) / "ja.json.gz", Path(d) / "simple.json.gz"
+            bm25.build_sparse_bm25(FakeStore(), "c", p_ja)
+            bm25.build_sparse_bm25(FakeStore(), "c", p_simple, tokenizer="simple")
+            side_ja = json.loads(gzip.open(p_ja, "rt", encoding="utf-8").read())
+            side_simple = json.loads(gzip.open(p_simple, "rt", encoding="utf-8").read())
+            assert set(side_ja["params"]) == {"k1", "b", "epsilon", "avgdl", "n_docs"}, side_ja["params"]   # 既定の語彙は今までの形のまま
+            assert side_simple["params"]["tokenizer"] == "simple" and "pillars" in side_simple["vocab"] and "Pillars" in side_ja["vocab"]
+            assert bm25.QdrantBM25(FakeStore(), "c", p_ja).params["n_docs"] == 3
+            assert bm25.QdrantBM25(FakeStore(), "c", p_simple, tokenizer="simple").params["tokenizer"] == "simple"
+            for path, name in ((p_simple, "ja"), (p_ja, "simple")):                               # 取り違えは読み込みで止まる
+                try:
+                    bm25.QdrantBM25(FakeStore(), "c", path, tokenizer=name)
+                    raise AssertionError(f"分け方の違う語彙を読み込んだ: {path.name} を {name} で")
+                except ValueError:
+                    pass
+    finally:
+        if saved_mod is None:
+            sys.modules.pop("fugashi", None)
+        else:
+            sys.modules["fugashi"] = saved_mod
+        tk._LOCAL = saved_local
+
+
+def test_prefetch_carries_only_loaded_files():
+    """箱へ運ぶ重みは、読み込みで使うファイルだけ（2026-12-06）。多言語の埋め込みのリポジトリは別の実行系の重み（onnx・openvino）と
+    旧形式の重みも持つが、読み込みは使うファイルしか手元の HF のキャッシュに取らない＝リポジトリの全部を求めると、ゲートが全部
+    通った後の上りの準備が「snapshot が不完全」で止まる。固定すること＝① 使わないファイルの型（NOT_LOADED）は本番の表にある
+    リポジトリにだけ書く・既存の 2 つ（ruri・日本語のリランカー）には書かない（運ぶ中身を変えない）② 上りの準備は、その型を外して
+    手元のキャッシュを確かめ（ignore_patterns）、キャッシュに入っていても運ばない ③ 箱の HF からの取得（S3 にまだ無いとき）も
+    同じ型を外す ④ SHA256SUMS は運ぶファイルの分だけ。偽の huggingface_hub で確かめる（通信しない）。"""
+    import importlib.util
+    import sys
+    import tempfile
+    import types
+    from pathlib import Path
+    from polyarchy_retrieval import models
+    root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("t_prefetch_models", root / "deploy/bootstrap/prefetch_models.py")
+    pm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pm)
+    e5, ruri = "intfloat/multilingual-e5-base", "cl-nagoya/ruri-v3-310m"
+    assert set(pm.NOT_LOADED) <= set(models.PINNED_REVISIONS) and e5 in pm.NOT_LOADED, pm.NOT_LOADED                  # ①
+    assert ruri not in pm.NOT_LOADED and "hotchpotch/japanese-reranker-cross-encoder-xsmall-v1" not in pm.NOT_LOADED
+    assert pm.carried(e5, "model.safetensors") and pm.carried(e5, "1_Pooling/config.json") and pm.carried(e5, "tokenizer.json")
+    assert not pm.carried(e5, "onnx/model.onnx") and not pm.carried(e5, "openvino/openvino_model.bin")
+    assert not pm.carried(e5, "pytorch_model.bin") and pm.carried(ruri, "onnx/model.onnx") and pm.carried(ruri, "pytorch_model.bin")
+
+    d = Path(tempfile.mkdtemp())
+    calls = []
+
+    def fake_snapshot_download(repo_id, revision, local_files_only=False, ignore_patterns=None, tqdm_class=None):
+        calls.append((repo_id, local_files_only, ignore_patterns))
+        snap = d / "cache" / repo_id.replace("/", "--") / revision
+        if not snap.exists():
+            for rel in ("model.safetensors", "1_Pooling/config.json", "onnx/model.onnx", "pytorch_model.bin"):
+                (snap / rel).parent.mkdir(parents=True, exist_ok=True)
+                (snap / rel).write_text(rel, encoding="utf-8")
+        return str(snap)
+
+    saved = {k: sys.modules.get(k) for k in ("huggingface_hub", "huggingface_hub.constants")}
+    sys.modules["huggingface_hub"] = types.SimpleNamespace(snapshot_download=fake_snapshot_download)
+    sys.modules["huggingface_hub.constants"] = types.SimpleNamespace(HF_HUB_CACHE=str(d / "hub"))
+    try:
+        pinned = {e5: "a" * 40, ruri: "b" * 40}
+        assert pm.stage_upload(d / "out", pinned) == 0
+        assert calls == [(e5, True, ["onnx/*", "openvino/*", "pytorch_model.bin"]), (ruri, True, None)], calls           # ②
+        out_e5, out_ruri = d / "out" / "intfloat--multilingual-e5-base" / ("a" * 40), d / "out" / "cl-nagoya--ruri-v3-310m" / ("b" * 40)
+        staged = lambda o: sorted(p.relative_to(o).as_posix() for p in o.rglob("*") if p.is_file() or p.is_symlink())   # noqa: E731
+        assert staged(out_e5) == ["1_Pooling/config.json", "SHA256SUMS", "model.safetensors"], staged(out_e5)
+        assert staged(out_ruri) == ["1_Pooling/config.json", "SHA256SUMS", "model.safetensors", "onnx/model.onnx", "pytorch_model.bin"]
+        assert sorted(pm.read_sums(out_e5 / "SHA256SUMS")) == ["1_Pooling/config.json", "model.safetensors"]             # ④
+        calls.clear()
+        assert pm.install_staged(d / "nothing_staged", pinned) == 0                                                     # ③ S3 にまだ無い
+        assert calls == [(e5, False, ["onnx/*", "openvino/*", "pytorch_model.bin"]), (ruri, False, None)], calls
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+
+
+def test_staged_model_revisions_load_pinned_but_are_not_shipped():
+    """まだ箱に配っていないモデルの版（STAGED_REVISIONS・2026-12-06）。読み込みでは commit を固定するが、箱の事前 DL と S3 への上りは
+    本番の表（PINNED_REVISIONS）だけを見る＝使うサービスがまだ箱に無いモデルを、ほかの運用者の配布に要らせない（上りは手元の HF の
+    キャッシュに全部あることを求める）。サービスを箱に載せる変更で本番の表へ移す＝多言語の埋め込み（海外政策文書DB）は箱の配線と
+    一緒に本番の表へ移した（いまの STAGED_REVISIONS は空・仕組みは残す）。偽の HuggingFaceEmbedding で、版と前置きの渡し方を固定する。"""
+    import re
+    import sys
+    import types
+
+    from polyarchy_retrieval import models
+    assert not set(models.PINNED_REVISIONS) & set(models.STAGED_REVISIONS)                       # 同じリポジトリを両方に書かない
+    assert all(re.fullmatch(r"[0-9a-f]{40}", v) for v in {**models.PINNED_REVISIONS, **models.STAGED_REVISIONS}.values())
+    assert models.revision_of("cl-nagoya/ruri-v3-310m") == models.PINNED_REVISIONS["cl-nagoya/ruri-v3-310m"]
+    assert models.revision_of("intfloat/multilingual-e5-base") == models.PINNED_REVISIONS["intfloat/multilingual-e5-base"]
+    assert models.revision_of("org/unpinned") is None
+    saved_staged = dict(models.STAGED_REVISIONS)                                                 # まだ配っていない版も読み込みでは固定される
+    try:
+        models.STAGED_REVISIONS["org/staged"] = "0" * 40
+        assert models.revision_of("org/staged") == "0" * 40
+    finally:
+        models.STAGED_REVISIONS.clear()
+        models.STAGED_REVISIONS.update(saved_staged)
+    assert {"multilingual_e5_large", "ruri_v3_310m", "multilingual_e5_large_pfx", "ruri_v3_310m_pfx",
+            "multilingual_e5_base_pfx"} <= set(models.HF_EMBEDDING_MODELS)
+    root = Path(__file__).resolve().parents[2]
+    for rel in ("deploy/bootstrap/prefetch_models.py", "deploy/scripts/upload_to_s3.sh"):         # 箱へ運ぶ側は本番の表だけ
+        text = (root / rel).read_text(encoding="utf-8")
+        assert "PINNED_REVISIONS" in text and "STAGED_REVISIONS" not in text, rel
+
+    made = []
+
+    class FakeEmbedding:
+        def __init__(self, **kw):
+            made.append(kw)
+
+    fakes = {"llama_index": types.ModuleType("llama_index"), "llama_index.embeddings": types.ModuleType("llama_index.embeddings"),
+             "llama_index.embeddings.huggingface": types.SimpleNamespace(HuggingFaceEmbedding=FakeEmbedding),
+             "huggingface_hub": types.ModuleType("huggingface_hub"),
+             "huggingface_hub.constants": types.SimpleNamespace(HF_HUB_CACHE="/cache")}
+    saved = {k: sys.modules.get(k) for k in fakes}
+    sys.modules.update(fakes)
+    try:
+        for key in ("multilingual_e5_base_pfx", "ruri_v3_310m_pfx", "multilingual_e5_large_pfx"):
+            models.HF_EMBEDDING_MODELS[key]()
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+    e5, ruri, large = made
+    assert e5 == {"model_name": "intfloat/multilingual-e5-base", "cache_folder": "/cache", "query_instruction": "query: ",
+                  "text_instruction": "passage: ", "revision": models.PINNED_REVISIONS["intfloat/multilingual-e5-base"]}, e5
+    assert ruri == {"model_name": "cl-nagoya/ruri-v3-310m", "cache_folder": "/cache", "query_instruction": "検索クエリ: ",
+                    "text_instruction": "検索文書: ", "revision": models.PINNED_REVISIONS["cl-nagoya/ruri-v3-310m"]}, ruri
+    assert "revision" not in large and large["model_name"] == "intfloat/multilingual-e5-large", large   # 比較用は固定しない（今までどおり）
 
 
 def test_shell_var_not_followed_by_multibyte():
@@ -2287,7 +2525,8 @@ def test_relay_wiring():
 
     # ③ ポートは各サービスの公開の口（unit の --port）＋100
     for svc, unit in (("mcp", "polyarchy-mcp"), ("stats", "polyarchy-stats"), ("companies", "polyarchy-companies"),
-                      ("deliberations", "polyarchy-deliberations"), ("intlstats", "polyarchy-intlstats")):
+                      ("deliberations", "polyarchy-deliberations"), ("intlstats", "polyarchy-intlstats"),
+                      ("foreign", "polyarchy-foreign")):
         pub = int(re.search(r"--port (\d+)", (root / f"deploy/systemd/{unit}.service").read_text()).group(1))
         got = run(svc, {"relay_allow_cidrs": "10.0.1.0/24"})
         assert got == f"MCP_RELAY_PORT={pub + 100}\nMCP_RELAY_ALLOW_CIDRS=10.0.1.0/24\n", (svc, got)
@@ -2732,7 +2971,7 @@ def test_health_checks_hit_qdrant_live():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2]
-    for rel in ("deliberations/serving/mcp_server.py", "recommendations/serving/mcp_server.py"):
+    for rel in ("deliberations/serving/mcp_server.py", "recommendations/serving/mcp_server.py", "foreign/serving/mcp_server.py"):
         src = (root / rel).read_text(encoding="utf-8")
         fn = re.search(r"^( *)def _health\(\) -> dict:\n(?:\1    .*\n|\n)+", src, re.M)   # 関数の中の定義（字下げ）も可
         assert fn, f"{rel}: _health が無い"
@@ -2758,6 +2997,8 @@ def test_bootstrap_waits_for_qdrant_before_mcp():
     assert re.search(r"curl -fsS -m \d+ http://127\.0\.0\.1:6333/collections", seg) and "sleep" in seg, seg   # ①
     seg2 = boot[boot.index("systemctl restart qdrant-deliberations.service"):boot.index("systemctl restart polyarchy-deliberations.service")]
     assert re.search(r"curl -fsS -m \d+ http://127\.0\.0\.1:6340/collections", seg2) and "sleep" in seg2, seg2   # ②
+    seg3 = boot[boot.index("systemctl restart qdrant-foreign.service"):boot.index("systemctl restart polyarchy-foreign.service")]
+    assert re.search(r"curl -fsS -m \d+ http://127\.0\.0\.1:6350/collections", seg3) and "sleep" in seg3, seg3   # 海外政策文書DB も同じ形
 
 
 def test_apply_does_not_restart_what_bootstrap_just_started():
@@ -2841,7 +3082,7 @@ def test_ops_dirs_owned_by_service_user():
 
 
 HARDENED_UNITS = ("polyarchy-mcp", "polyarchy-stats", "polyarchy-companies", "polyarchy-deliberations",
-                  "polyarchy-intlstats", "qdrant", "qdrant-deliberations")
+                  "polyarchy-intlstats", "polyarchy-foreign", "qdrant", "qdrant-deliberations", "qdrant-foreign")
 
 
 def test_units_are_confined():
@@ -2999,7 +3240,7 @@ def test_box_entrypoints_import_from_box_lock():
         scripts |= set(re.findall(r"\$REPO_DIR/(deploy/[\w/]+\.py)", text))
     for must in ("recommendations.ingest.check_new", "stats.ops.freshness", "intlstats.ops.freshness", "recommendations.serving.mcp_server",
                  "stats.serving.mcp_server", "companies.serving.mcp_server", "deliberations.serving.mcp_server",
-                 "intlstats.serving.mcp_server"):
+                 "intlstats.serving.mcp_server", "foreign.serving.mcp_server", "foreign.ops.bundle"):
         assert must in entries, f"入口の読み取りが壊れている（{must} が無い）"
 
     def modfile(mod):
@@ -3942,6 +4183,9 @@ def _service_mcp(svc: str):
         from intlstats.core.values import ValueStore
         from intlstats.serving.mcp_server import build_server
         return build_server(Registry(), ValueStore())[0]
+    if svc == "foreign":
+        from foreign.serving import mcp_server
+        return mcp_server.mcp
     raise ValueError(svc)
 
 

@@ -22,7 +22,21 @@ API の埋め込み（OpenAI など）は鍵を持つ各コーパスの側に置
 PINNED_REVISIONS: dict[str, str] = {
     "cl-nagoya/ruri-v3-310m": "18b60fb8c2b9df296fb4212bb7d23ef94e579cd3",                        # 埋め込み（ruri_v3_310m_pfx）
     "hotchpotch/japanese-reranker-cross-encoder-xsmall-v1": "8547ac84ae5aee35387aad7000b379bd1b968dc6",  # リランカー（jp_reranker_xsmall_v1）
+    # 埋め込み（multilingual_e5_base_pfx）＝海外政策文書DB（docs/海外政策文書DB_開発計画.md §10 の実測の版・2026-12-06 に箱の配線と一緒に
+    # 本番の表へ）。★箱の事前 DL と S3 への上りはこの表の全部を対象にする＝このサービスを有効にしていない環境の配布も、この重みを運ぶ。
+    "intfloat/multilingual-e5-base": "d128750597153bb5987e10b1c3493a34e5a4502a",
 }
+
+
+# まだ箱に配っていないモデルの版（HF のリポジトリ → commit）。読み込み（ここ）では固定するが、箱の事前 DL と S3 への上り
+# （PINNED_REVISIONS の全部を対象にする）には載せない＝使うサービスがまだ箱に無いモデルを、ほかの運用者の配布に要らせない。
+# そのサービスを箱に載せる変更で PINNED_REVISIONS へ移す（両方に同じリポジトリを書かない＝test_common が見る）。
+STAGED_REVISIONS: dict[str, str] = {}   # いまは空（多言語の埋め込みは 2026-12-06 に本番の表へ移した）
+
+
+def revision_of(model_name: str) -> str | None:
+    """読み込みで使う版（本番 → まだ配っていないもの の順）。どちらにも無ければ None＝HF の main のまま（比較用）。"""
+    return PINNED_REVISIONS.get(model_name) or STAGED_REVISIONS.get(model_name)
 
 
 # リランカーが 1 度に計算する組の数。1 度に計算する組は、いちばん長い組の長さまで引き伸ばされる＝候補（プール 30）を
@@ -57,8 +71,8 @@ def hf_embedding(model_name: str, query_instruction: str = None, text_instructio
             ) from e
         from huggingface_hub.constants import HF_HUB_CACHE
         kwargs = {"cache_folder": HF_HUB_CACHE}
-        if model_name in PINNED_REVISIONS:   # model_kwargs として SentenceTransformer にそのまま渡る
-            kwargs["revision"] = PINNED_REVISIONS[model_name]
+        if revision_of(model_name):          # model_kwargs として SentenceTransformer にそのまま渡る
+            kwargs["revision"] = revision_of(model_name)
         if query_instruction is not None:
             kwargs["query_instruction"] = query_instruction
         if text_instruction is not None:
@@ -83,7 +97,7 @@ def cross_encoder(model_name: str, max_length: int = 512):
                 f"'{model_name}' には sentence-transformers が必要です。"
                 "`pip install sentence-transformers` を実行してください。"
             ) from e
-        pin = {"revision": PINNED_REVISIONS[model_name]} if model_name in PINNED_REVISIONS else {}
+        pin = {"revision": revision_of(model_name)} if revision_of(model_name) else {}
         model = CrossEncoder(model_name, max_length=max_length, **pin)
 
         def rerank(query: str, passages: list[str]) -> list[float]:
@@ -108,6 +122,11 @@ HF_EMBEDDING_MODELS: dict[str, callable] = {
     "ruri_v3_310m_pfx": hf_embedding(
         "cl-nagoya/ruri-v3-310m",
         query_instruction="検索クエリ: ", text_instruction="検索文書: ",
+    ),
+    # 多言語（英語・独語ほかの文書むけ・768 次元）＝海外政策文書DB。日本語の文書の 2 サービスは使わない。
+    "multilingual_e5_base_pfx": hf_embedding(
+        "intfloat/multilingual-e5-base",
+        query_instruction="query: ", text_instruction="passage: ",
     ),
 }
 

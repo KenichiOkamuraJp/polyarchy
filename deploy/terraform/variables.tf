@@ -123,6 +123,18 @@ variable "tunnel_hostname_intlstats" {
   default     = ""
 }
 
+variable "enable_foreign_app" {
+  description = "海外政策文書DB（foreign）の MCP サーバ(:8770)と専用 Qdrant(:6350)を常駐させるか（別プロセス・埋め込みは多言語の重み・リランカーは recommendations と同じ・ランタイム秘密なし）。既定 false。"
+  type        = bool
+  default     = false
+}
+
+variable "tunnel_hostname_foreign" {
+  description = "foreign MCP を出す公開ホスト名（enable_foreign_app=true のとき ingress に追加）。"
+  type        = string
+  default     = ""
+}
+
 variable "mcp_http_host" {
   description = "MCP の各サービスの待受アドレス（deploy.env の MCP_HTTP_HOST）。既定 127.0.0.1＝トンネル経由だけで直露出しない。トンネルを使わず VPC 内から受ける構成でだけ変える（そのときは入口の守りをセキュリティグループで別に持つ）。"
   type        = string

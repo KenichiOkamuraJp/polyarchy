@@ -31,8 +31,8 @@ from pathlib import Path
 
 from polyarchy_common.capture import load_records
 from polyarchy_common.logsetup import configure_quiet_logging, get_logger
-from polyarchy_common.usage_report import (INTL_FRESHNESS_RUN, companies_enabled, deliberations_enabled, freshness_summary,
-                                           healthz_targets, intlstats_enabled, pct, probe_healthz)
+from polyarchy_common.usage_report import (INTL_FRESHNESS_RUN, companies_enabled, deliberations_enabled, foreign_enabled,
+                                           freshness_summary, healthz_targets, intlstats_enabled, pct, probe_healthz)
 
 configure_quiet_logging()
 log = get_logger("polyarchy.ops_dashboard")
@@ -49,13 +49,15 @@ FRESHNESS_RUN_PATH = ROOT / "stats" / "data" / "cache" / "freshness_last_run.jso
 APPLIED_RELEASE_PATH = ROOT / "ops" / "dashboard" / "applied_data_release.json"
 COMPANIES_REGISTRY_PATH = ROOT / "companies" / "data" / "store" / "companies.json"
 DELIB_BUNDLE_PATH = ROOT / "deliberations" / "data" / "bundle" / "deliberations_v1" / "bundle.json"
+FOREIGN_BUNDLE_PATH = ROOT / "foreign" / "data" / "bundle" / "foreign_v1" / "bundle.json"
 FUELSYNC_DIR = ROOT / "ops" / "dashboard" / "fuelsync"  # deploy/bootstrap/fuelsync.sh が書く（2026-10-01）
 CGROUP_ROOT = Path("/sys/fs/cgroup")
 MEMINFO_PATH = Path("/proc/meminfo")
 MEMORY_UNITS = ("polyarchy-mcp", "polyarchy-stats", "qdrant")  # ＋ opt-in のサービス（有効な箱のみ＝optional_units）
-FUELSYNC_SERVICES = ("recommendations", "stats", "companies", "deliberations", "intlstats")
+FUELSYNC_SERVICES = ("recommendations", "stats", "companies", "deliberations", "intlstats", "foreign")
 INTL_SERIES_PATH = ROOT / "intlstats" / "data" / "registry" / "series.jsonl"   # 海外統計DB の登録簿（行数だけ読む）
 DELIB_UNITS = ("polyarchy-deliberations", "qdrant-deliberations")  # 審議会DB は MCP と専用 Qdrant の 2 つ
+FOREIGN_UNITS = ("polyarchy-foreign", "qdrant-foreign")            # 海外政策文書DB も MCP と専用 Qdrant の 2 つ
 UNITS = ("qdrant", "polyarchy-mcp", "polyarchy-stats", "cloudflared",
          "polyarchy-health.timer", "polyarchy-fuelsync.timer",
          "polyarchy-logprune.timer", "polyarchy-usagereport.timer", "polyarchy-dashboard.timer",
@@ -69,7 +71,7 @@ EDGE_PROBE_PATH = ROOT / "ops" / "dashboard" / "edge_probe.json"  # polyarchy_co
 def optional_units() -> tuple[str, ...]:
     """opt-in のサービスのユニット（有効にした箱の分だけ＝無効の箱で「inactive」と出さない）。"""
     return ((("polyarchy-companies",) if companies_enabled() else ()) + (DELIB_UNITS if deliberations_enabled() else ())
-            + (("polyarchy-intlstats",) if intlstats_enabled() else ()))
+            + (("polyarchy-intlstats",) if intlstats_enabled() else ()) + (FOREIGN_UNITS if foreign_enabled() else ()))
 
 
 def unit_states() -> list[tuple[str, str, str]]:
@@ -245,6 +247,11 @@ def data_scale() -> dict:
     if deliberations_enabled():
         try:  # 配布された束の点の数（箱の bootstrap が復元したもの）
             d["deliberations_points"] = json.loads(DELIB_BUNDLE_PATH.read_text(encoding="utf-8"))["points"]
+        except Exception:  # noqa: BLE001
+            pass
+    if foreign_enabled():
+        try:  # 配布された束の点の数（箱の bootstrap が復元したもの）
+            d["foreign_points"] = json.loads(FOREIGN_BUNDLE_PATH.read_text(encoding="utf-8"))["points"]
         except Exception:  # noqa: BLE001
             pass
     return d
@@ -427,6 +434,8 @@ def render(generated_at: str, env_name: str) -> str:
         parts.append(f"<tr><th>deliberations 収録</th><td>{scale.get('deliberations_points', '—')} 単位</td></tr>")
     if intlstats_enabled():
         parts.append(f"<tr><th>intlstats 収録</th><td>{scale.get('intlstats_series', '—')} 系列</td></tr>")
+    if foreign_enabled():
+        parts.append(f"<tr><th>foreign 収録</th><td>{scale.get('foreign_points', '—')} 断片</td></tr>")
     parts.append("</table>")
 
     # ③ 鮮度
@@ -472,12 +481,12 @@ def render(generated_at: str, env_name: str) -> str:
     # ④ 利用（直近 4 週）
     parts.append("<h2>④ 利用（直近 4 週・詳細は ops/report/usage_report.html）</h2>")
     if weeks:
-        parts.append("<table><tr><th>週</th><th>計</th><th>recommendations</th><th>stats</th><th>companies</th><th>deliberations</th><th>intlstats</th>"
+        parts.append("<table><tr><th>週</th><th>計</th><th>recommendations</th><th>stats</th><th>companies</th><th>deliberations</th><th>intlstats</th><th>foreign</th>"
                      "<th>利用者</th><th>除: 件数</th><th>除: 利用者</th><th>found=false</th><th>0件率(c)</th></tr>")
         for r in reversed(weeks):
             ext = r.get("people_ext") or {}
             parts.append(f"<tr><td>{e(r['week'])}</td><td>{r['total']}</td><td>{r['recommendations']}</td>"
-                         f"<td>{r['stats']}</td><td>{r.get('companies', 0)}</td><td>{r.get('deliberations', 0)}</td><td>{r.get('intlstats', 0)}</td>"
+                         f"<td>{r['stats']}</td><td>{r.get('companies', 0)}</td><td>{r.get('deliberations', 0)}</td><td>{r.get('intlstats', 0)}</td><td>{r.get('foreign', 0)}</td>"
                          f"<td>{r['users']}</td><td>{ext.get('calls', '—')}</td><td>{ext.get('users', '—')}</td>"
                          f"<td>{r['stats_found_false']}</td>"
                          f"<td>{e(pct(r['recommendations_zero'], r['recommendations'] - r.get('recommendations_list', 0)))}</td></tr>")

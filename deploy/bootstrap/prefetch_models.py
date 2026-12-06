@@ -12,6 +12,11 @@
   S3 にまだ無い commit（上りの前の環境）だけは HF から取る（旧来の snapshot_download・★の行を出す）。
 読み込み（サービス・箱上 smoke）は HF_HUB_OFFLINE=1 で走る＝snapshots/<commit>/ だけで読める（2026-10-10 に手元で、
 重みのファイルだけを置いたキャッシュから読み、普段のキャッシュと同じベクトルになることを確認）。ログは日本語。
+
+運ぶのは読み込みで使うファイルだけ（NOT_LOADED）：別の実行系の重み（onnx・openvino）と、safetensors と同じ中身の旧形式を
+持つリポジトリは、読み込み（sentence-transformers）が使うファイルしか手元のキャッシュに取らない＝リポジトリの全部を求めると、
+上りの準備が「snapshot が不完全」で止まる（2026-12-06・多言語の埋め込みを本番の表へ移すときに手元で踏んだ）。使わないファイルを
+リポジトリごとに書き、上りの準備・箱の HF からの取得の両方で外す。書いていないリポジトリは従来どおり全部を運ぶ。
 """
 import argparse
 import hashlib
@@ -20,6 +25,16 @@ import sys
 from pathlib import Path
 
 SUMS = "SHA256SUMS"
+# 読み込みで使わないファイル（リポジトリ → 外す型）。足すときは、外した形のキャッシュから HF_HUB_OFFLINE=1 で読めることを確かめる。
+NOT_LOADED: dict[str, tuple[str, ...]] = {
+    "intfloat/multilingual-e5-base": ("onnx/*", "openvino/*", "pytorch_model.bin"),
+}
+
+
+def carried(repo: str, rel: str) -> bool:
+    """このファイルを運ぶか（rel＝リポジトリの中の相対パス）。"""
+    from fnmatch import fnmatch
+    return not any(fnmatch(rel, pat) for pat in NOT_LOADED.get(repo, ()))
 
 
 def log(msg: str) -> None:
@@ -51,7 +66,8 @@ def stage_upload(out: Path, pinned: dict[str, str]) -> int:
     from huggingface_hub import snapshot_download
     for repo, rev in pinned.items():
         try:
-            snap = Path(snapshot_download(repo_id=repo, revision=rev, local_files_only=True))
+            snap = Path(snapshot_download(repo_id=repo, revision=rev, local_files_only=True,
+                                          ignore_patterns=list(NOT_LOADED[repo]) if repo in NOT_LOADED else None))
         except Exception as e:  # noqa: BLE001
             log(f"手元の HF キャッシュに {repo}@{rev[:12]} が無い＝ゲートを回した環境で上げる（{e}）")
             return 1
@@ -59,6 +75,8 @@ def stage_upload(out: Path, pinned: dict[str, str]) -> int:
         lines = []
         for f in sorted(p for p in snap.rglob("*") if p.is_file()):
             rel = f.relative_to(snap).as_posix()
+            if not carried(repo, rel):      # 手元のキャッシュに入っていても運ばない（運ぶ中身を手元の状態で変えない）
+                continue
             (dest / rel).parent.mkdir(parents=True, exist_ok=True)
             os.symlink(f.resolve(), dest / rel)
             lines.append(f"{sha256(f)}  {rel}")
@@ -74,7 +92,8 @@ def install_staged(staged: Path, pinned: dict[str, str]) -> int:
         if not (src / SUMS).is_file():
             log(f"★S3 に {repo}@{rev[:12]} の重みが無い＝HF から取る（release.sh の上りの後は S3 から取る）")
             from huggingface_hub import snapshot_download
-            snapshot_download(repo_id=repo, revision=rev, tqdm_class=None)
+            snapshot_download(repo_id=repo, revision=rev, tqdm_class=None,
+                              ignore_patterns=list(NOT_LOADED[repo]) if repo in NOT_LOADED else None)
             continue
         sums = read_sums(src / SUMS)
         bad = [rel for rel, d in sums.items() if not (src / rel).is_file() or sha256(src / rel) != d]

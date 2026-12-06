@@ -1,0 +1,211 @@
+{
+ "instructions": "Polyarchy 海外政策文書DB(foreign)。外国政府・国際機関(EU を含む)が発行した政策文書＝国家戦略・政策枠組み・行政命令・白書・法案(提案の段階)などを横断検索する読み取り専用サービス(公開データのみ)。文書は発行した主体のサイトの正本を原語のまま収録し(非公式の翻訳・第三者の写しは入れない)、返すのは原文の抜粋と出典(国または国際機関・発行機関・文書名・発行日・文書種別・言語・頁または条・原文URL・利用条件)。翻訳・要約・文章の生成はしない(利用側で行う)。日本の主体の文書(政府の決定文書・経済団体の提言)は政策主張DB(search_policy_docs)、日本の審議会の資料と議事録は審議会議事録DB(search_deliberations)にあり、ここには入れない。統計の値は海外統計DB・統計参照DB で引く(文書の中の数字は抜粋として返るだけ)。成立した法令の本文と、議会の公聴会・議事録は収録しない。収録している主体と文書は list_foreign_orgs で返る。収録に無い国・機関の文書は「無い」と返す(ほかの国の文書や第三者の訳で補わない)。該当が無ければ results は空。",
+ "name": "polyarchy-foreign",
+ "tools": [
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": true,
+    "title": "海外政策文書DB：収録している主体と文書の一覧"
+   },
+   "description": "収録している主体(発行機関)と文書の一覧を返す(検索ではなく決定論の参照)。主体ごとに国または国際機関のコード・文書の数・期間・言語・文書種別・利用条件と、文書の題名・発行日・原文URL。引数なしで全部、countries(ISO3)・intl_orgs(EU・国際機関のコード)・orgs(発行機関のコード)で絞れる。ある国・機関の文書を収録しているかの確認と、「無い」の根拠に使う。検索の絞り込みに使える値(vocabulary)も返る。収録に無い値を渡すと found=false。",
+   "inputSchema": {
+    "properties": {
+     "countries": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Countries"
+     },
+     "intl_orgs": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Intl Orgs"
+     },
+     "orgs": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Orgs"
+     }
+    },
+    "title": "list_foreign_orgsArguments",
+    "type": "object"
+   },
+   "name": "list_foreign_orgs",
+   "title": "海外政策文書DB：収録している主体と文書の一覧"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": true,
+    "title": "海外政策文書DB：政策文書の検索"
+   },
+   "description": "外国政府・国際機関の政策文書を検索する(関連度順の原文の抜粋＋出典)。例：「英国の国家宇宙戦略は防衛の衛星通信にいくら投じるとしているか」「EU の宇宙法の提案は宇宙機の運用者に何を求めているか」。query は文書の言語に訳して渡すと当たりやすい(英語の文書なら英語、独語の文書なら独語。固有名詞・数字・制度名は原語で。日本語のままでも受けるが弱い)。絞り込み＝countries(国の ISO3 コード＝ヒットの country の値)・intl_orgs(EU・国際機関のコード＝ヒットの intl_org の値)・orgs(発行機関のコード＝ヒットの org の値)・since/until(発行日 YYYYMMDD)・langs(文書の言語・ISO 639-1)・doc_kinds(文書種別＝ヒットの doc_kind の値)・policy_tags(分野タグ＝ヒットの policy_tags の値)。使える値は list_foreign_orgs の vocabulary で返る(収録に無い値を渡したときも返る)。国や機関を特定した問は countries・intl_orgs で絞る(収録に無ければ results は空で、収録の一覧が返る)。countries と intl_orgs を両方渡すと、そのどちらかに当たる文書を返す。top_k は既定 5・上限 20。",
+   "inputSchema": {
+    "properties": {
+     "countries": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Countries"
+     },
+     "doc_kinds": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Doc Kinds"
+     },
+     "intl_orgs": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Intl Orgs"
+     },
+     "langs": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Langs"
+     },
+     "orgs": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Orgs"
+     },
+     "policy_tags": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Policy Tags"
+     },
+     "query": {
+      "title": "Query",
+      "type": "string"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Since"
+     },
+     "top_k": {
+      "default": 5,
+      "title": "Top K",
+      "type": "integer"
+     },
+     "until": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Until"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "title": "search_foreign_policy_docsArguments",
+    "type": "object"
+   },
+   "name": "search_foreign_policy_docs",
+   "title": "海外政策文書DB：政策文書の検索"
+  }
+ ]
+}

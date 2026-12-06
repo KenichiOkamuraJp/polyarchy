@@ -5,7 +5,7 @@
 # 手順（ロードマップ§2.2）：
 #   ①OS準備 → ②Miniconda → ③env polyarchy(py3.12)+依存はロック（--require-hashes）＋本体 -e . --no-deps → ④fugashi辞書検証
 #   → ⑤HFモデル事前DL(EBS固定) → ⑥S3からデータ取得 → ⑦cloudflared導入+config
-#   → ⑧MCP 秘密パス＋認証（SSM→env・公開なのに認証なしは FAIL）→ ⑨web 秘密（staging のみ）→ ⑩systemd 設置（mcp/(web)/(stats)/(companies)/(deliberations)/(intlstats)/fuelsync/logprune を enable。cloudflared はカットオーバー時に手動 start）
+#   → ⑧MCP 秘密パス＋認証（SSM→env・公開なのに認証なしは FAIL）→ ⑨web 秘密（staging のみ）→ ⑩systemd 設置（mcp/(web)/(stats)/(companies)/(deliberations)/(intlstats)/(foreign)/fuelsync/logprune を enable。cloudflared はカットオーバー時に手動 start）
 # 秘密は .env で運ばず SSM Parameter Store から取る（仕様§3.3/§4.1）。ログは日本語。
 # ═══════════════════════════════════════════════════════════════════════════
 set -euo pipefail
@@ -42,6 +42,9 @@ ENABLE_COMPANIES_APP="${ENABLE_COMPANIES_APP:-false}"
 ENABLE_DELIBERATIONS_APP="${ENABLE_DELIBERATIONS_APP:-false}"
 # intlstats（海外統計DB・別プロセス :8769）も opt-in。deploy.env に ENABLE_INTLSTATS_APP=true で設置（モデル不要・ランタイム秘密なし）。
 ENABLE_INTLSTATS_APP="${ENABLE_INTLSTATS_APP:-false}"
+# foreign（海外政策文書DB・別プロセス :8770＋専用 Qdrant :6350）も opt-in。deploy.env に ENABLE_FOREIGN_APP=true で設置
+# （埋め込みは多言語の重み＝⑤ の事前 DL が置く・リランカーは recommendations と同じ・ランタイム秘密なし・docs/海外政策文書DB_開発計画.md）。
+ENABLE_FOREIGN_APP="${ENABLE_FOREIGN_APP:-false}"
 
 SVC_USER=polyarchy
 CONDA_DIR=/opt/miniconda
@@ -157,8 +160,9 @@ mkdir -p "$APP_DIR/data"
 # query_log/ も箱で作る（S3 の data/query_log/ は fuelsync の保護コピー＝最長 1 時間前）＝戻すと自動適用のたびに
 #   箱の原本の追記分が消える（cache/ と同じ機構・2026-10-09）。箱で生まれるものの除外は test_common が全同期で検査する。
 # deliberations/ は審議会DB の束（S3 `data/deliberations/`）＝フラグに関係なく除外する（政策主張DB の data/ に紛れ込ませない）。
+# foreign/ も同じ（海外政策文書DB の束＝S3 `data/foreign/`）。
 # models/ は HF モデルの重み＝⑤ が $HF_HOME へ置く（同じく除外）。
-aws s3 sync "s3://$S3_BUCKET/$DATA_S3_PREFIX/" "$APP_DIR/data/" --region "$AWS_REGION" --exact-timestamps --exclude "stats/*" --exclude "companies/*" --exclude "deliberations/*" --exclude "intlstats/*" --exclude "models/*" --exclude "cache/*" --exclude "query_log/*"
+aws s3 sync "s3://$S3_BUCKET/$DATA_S3_PREFIX/" "$APP_DIR/data/" --region "$AWS_REGION" --exact-timestamps --exclude "stats/*" --exclude "companies/*" --exclude "deliberations/*" --exclude "intlstats/*" --exclude "foreign/*" --exclude "models/*" --exclude "cache/*" --exclude "query_log/*"
 # .streamlit/config.toml は code tar に同梱済（fileWatcherType=none・§32.3）。
 chown -R "$SVC_USER:$SVC_USER" "$APP_DIR/data"
 # stats（統計参照DB）のデータ＝S3 `data/stats/` → `stats/data/`（共通契約 §4）。tar は */data を除外するので
@@ -197,6 +201,14 @@ if [[ "$ENABLE_DELIBERATIONS_APP" == "true" ]]; then
   aws s3 sync "s3://$S3_BUCKET/$DATA_S3_PREFIX/deliberations/bundle/" "$REPO_DIR/deliberations/data/bundle/" --region "$AWS_REGION" --delete --exact-timestamps --exclude ".restored_*"
   chown -R "$SVC_USER:$SVC_USER" "$REPO_DIR/deliberations/data"
 fi
+# foreign（海外政策文書DB）のデータ＝S3 `data/foreign/bundle/` → `foreign/data/bundle/`（Qdrant のスナップショット＋語彙＝
+# foreign.ops.bundle）。Qdrant への復元は ⑩ で専用 Qdrant を上げた後（束が変わったときだけ）。
+if [[ "$ENABLE_FOREIGN_APP" == "true" ]]; then
+  echo "[bootstrap] ⑥ foreign データ同期 s3://$S3_BUCKET/$DATA_S3_PREFIX/foreign/bundle/ → $REPO_DIR/foreign/data/bundle/"
+  mkdir -p "$REPO_DIR/foreign/data/bundle"
+  aws s3 sync "s3://$S3_BUCKET/$DATA_S3_PREFIX/foreign/bundle/" "$REPO_DIR/foreign/data/bundle/" --region "$AWS_REGION" --delete --exact-timestamps --exclude ".restored_*"
+  chown -R "$SVC_USER:$SVC_USER" "$REPO_DIR/foreign/data"
+fi
 # 捕捉ログ（燃料）は箱で生まれる＝上の同期では戻さない。ただし**新しい箱**（手元に queries.jsonl が無い）だけは S3 の保護コピー
 # から 1 回だけ戻す＝戻さないと最初の fuelsync が S3 の現行版を新しい箱の小さいファイルで上書きし、旧版は非現行 1 日で消える
 # （燃料が途切れる・2026-10-09）。戻した記録も logprune が ts で 30 日を超えた分を削る。サービスの一覧は fuelsync.sh と同じ（test_common）。
@@ -216,6 +228,7 @@ restore_fuel "$REPO_DIR/stats/data/query_log" stats/query_log
 restore_fuel "$REPO_DIR/companies/data/query_log" companies/query_log
 restore_fuel "$REPO_DIR/deliberations/data/query_log" deliberations/query_log
 restore_fuel "$REPO_DIR/intlstats/data/query_log" intlstats/query_log
+restore_fuel "$REPO_DIR/foreign/data/query_log" foreign/query_log
 
 # ── ⑥b Qdrant 導入（VECTOR_BACKEND=qdrant のときだけ・v7 本線）──
 # サーバは systemd 常駐（qdrant.service・⑩で設置）。docker は箱に入れない（依存を増やさない）。
@@ -285,6 +298,10 @@ if [[ -n "$TUNNEL_ID" && -n "$TUNNEL_CRED" ]]; then
       echo "  - hostname: $TUNNEL_HOST_INTLSTATS"
       echo "    service: http://localhost:8769"
     fi
+    if [[ "$ENABLE_FOREIGN_APP" == "true" && -n "${TUNNEL_HOST_FOREIGN:-}" ]]; then
+      echo "  - hostname: $TUNNEL_HOST_FOREIGN"
+      echo "    service: http://localhost:8770"
+    fi
     echo "  - service: http_status:404"
   } > /etc/cloudflared/config.yml
   echo "[bootstrap] cloudflared config を生成（tunnel=${TUNNEL_ID}）"
@@ -324,7 +341,7 @@ auth_env_lines() { # $1=サービス名（ログ用） $2=秘密パス $3=Access
   fi
 }
 relay_port() { # $1=サービス名 → 中継の口のポート（公開の口＋100・unit の --port と対＝test_common が突き合わせる）
-  case "$1" in mcp) echo 8865;; stats) echo 8866;; companies) echo 8867;; deliberations) echo 8868;; intlstats) echo 8869;; esac
+  case "$1" in mcp) echo 8865;; stats) echo 8866;; companies) echo 8867;; deliberations) echo 8868;; intlstats) echo 8869;; foreign) echo 8870;; esac
 }
 write_service_env() { # $1=サービス名 $2=env ファイル $3=秘密パス $4=Access AUD $5=IdP AUD $6=公開ホスト → 内容があれば 600 で書く・無ければ削除
   local svc="$1" f="$2" p="$3" auth challenge offload privacy relay limit
@@ -494,6 +511,22 @@ else
     fi
   done
 fi
+if [[ "$ENABLE_FOREIGN_APP" == "true" ]]; then
+  # foreign の秘密パス（SSM foreign_http_path・無ければ既定 /mcp）＋認証（SSM auth_aud_foreign＝案 B のスイッチ）。
+  write_service_env foreign /etc/polyarchy/foreign.env "$(ssm_get foreign_http_path)" "$(ssm_get access_aud_foreign)" "$(ssm_get auth_aud_foreign)" "${TUNNEL_HOST_FOREIGN:-}"
+  mkdir -p "$REPO_DIR/foreign/data/query_log" "$REPO_DIR/foreign/data/qdrant" "$REPO_DIR/foreign/data/qdrant_snapshots"
+  chown -R "$SVC_USER:$SVC_USER" "$REPO_DIR/foreign/data"
+  install -m 644 "$UNIT_SRC/qdrant-foreign.service" /etc/systemd/system/qdrant-foreign.service
+  install -m 644 "$UNIT_SRC/polyarchy-foreign.service" /etc/systemd/system/polyarchy-foreign.service
+else
+  # 無効にした箱では止めてから撤去する（プロセスを残さない）。設置したことの無い箱では何もしない。
+  for u in polyarchy-foreign qdrant-foreign; do
+    if [[ -f "/etc/systemd/system/$u.service" ]]; then
+      systemctl disable --now "$u.service" 2>/dev/null || true
+      rm -f "/etc/systemd/system/$u.service"
+    fi
+  done
+fi
 # ユニットは固定パス＋EnvironmentFile=/etc/polyarchy/deploy.env で自己完結（deploy.env は
 # user_data が生成済＝APP_DIR/HF_HOME/COLLECTION_NAME/S3_BUCKET 等）。drop-in は不要。
 
@@ -548,6 +581,20 @@ if [[ "$ENABLE_DELIBERATIONS_APP" == "true" ]]; then
   fi
   systemctl enable polyarchy-deliberations.service
   systemctl restart polyarchy-deliberations.service || echo "[bootstrap] ⚠ deliberations 起動失敗" >&2
+fi
+if [[ "$ENABLE_FOREIGN_APP" == "true" ]]; then
+  # 専用 Qdrant → 応答待ち（最長 120 秒）→ 束が変わったか欠けたときだけ復元 → MCP。
+  systemctl enable qdrant-foreign.service
+  systemctl restart qdrant-foreign.service
+  for _ in $(seq 1 24); do curl -fsS -m 3 http://127.0.0.1:6350/collections >/dev/null 2>&1 && break; sleep 5; done
+  if [[ -f "$REPO_DIR/foreign/data/bundle/foreign_v1/bundle.json" ]]; then
+    sudo -u "$SVC_USER" bash -lc "cd $REPO_DIR; PYTHONPATH=$REPO_DIR $ENV_PY -m foreign.ops.bundle restore --if-changed --url http://127.0.0.1:6350" \
+      || echo "[bootstrap] ⚠ foreign の束の復元に失敗（検索は旧データか空）" >&2
+  else
+    echo "[bootstrap] ⚠ foreign の束が無い＝S3 data/foreign/bundle/ 未配布？（release.sh を確認）" >&2
+  fi
+  systemctl enable polyarchy-foreign.service
+  systemctl restart polyarchy-foreign.service || echo "[bootstrap] ⚠ foreign 起動失敗" >&2
 fi
 
 # ── ⑪ 運用（運用設計 §1.1/§1.2/§4.2 段2＝A1 と同時・2026-08-28）────────

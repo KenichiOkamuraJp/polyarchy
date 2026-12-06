@@ -9,7 +9,7 @@ REPO_DIR="${REPO_DIR:-/opt/polyarchy/polyarchy}"
 PY="${POLYARCHY_TOPUSER_PY:-/opt/miniconda/envs/polyarchy/bin/python}"
 cd "$REPO_DIR" || exit 1
 ARGS=()
-for svc in recommendations stats companies deliberations intlstats; do   # 捕捉ログを持つサービス（無いファイルは 0 件）
+for svc in recommendations stats companies deliberations intlstats foreign; do   # 捕捉ログを持つサービス（無いファイルは 0 件）
   ARGS+=(--log "$REPO_DIR/$svc/data/query_log/queries.jsonl")
 done
 OUT="$(PYTHONPATH="$REPO_DIR" "$PY" -m polyarchy_common.top_user "${ARGS[@]}")" || { echo "[top-user] 数えるのが落ちた" >&2; exit 1; }

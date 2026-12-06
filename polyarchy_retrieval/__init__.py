@@ -4,7 +4,7 @@ polyarchy_retrieval — 文書検索のコーパスに依存しない部品（�
 長期開発計画 §3（2026-10-02 改訂）・審議会議事録DB_開発計画 §2.3 の切り出し。
 政策主張DB（recommendations）と審議会議事録DB（deliberations）が同じ部品を使う：
 
-- `tokenizer` … 日本語の分かち書き（fugashi・プロセス内で 1 回だけロード）
+- `tokenizer` … BM25 の語の分け方（既定＝日本語の分かち書き〔fugashi・スレッドごとに 1 回だけロード〕／空白と小文字化＝英独語などの文書むけ）
 - `bm25`      … in-memory BM25 と、Qdrant sparse による BM25（語彙サイドカーの構築と検索）
 - `fusion`    … RRF 融合・交互合流
 - `models`    … 埋め込み・リランカーの読み込みとモデルの登録（本番の重みの版＝HF の commit の固定はここ 1 箇所）

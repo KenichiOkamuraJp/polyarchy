@@ -9,17 +9,17 @@
 #   ＝`bash -c 'source deploy/env/<env>.env; REPO_DIR=$PWD; source deploy/scripts/release_preflight.sh; preflight'` と同じ
 #   ＝env ファイルを読ませて release.sh と同じ変数で走らせる（`set -a` は要らない＝release.sh も export せず、子プロセス
 #   〔aws・check_lock.py・python〕には値を引数で渡す。付けると release.sh と違う環境で回すことになる）。前提の変数（REPO_DIR・AWS_PROFILE・ENABLE_DELIBERATIONS_APP・
-#   RECOMMENDATIONS_COLLECTION_NAME・DELIB_QDRANT_URL〔任意〕）を手で渡すと、ENABLE_DELIBERATIONS_APP の書き忘れで
-#   qdrant-delib の確認が黙って抜ける。
+#   ENABLE_FOREIGN_APP・RECOMMENDATIONS_COLLECTION_NAME・DELIB_QDRANT_URL／FOREIGN_QDRANT_URL〔任意〕）を手で渡すと、ENABLE_DELIBERATIONS_APP の書き忘れで
+#   qdrant-delib の確認が黙って抜ける（海外政策文書DB の qdrant-foreign も同じ）。
 #
 # 確かめること（1 つでも外れたら非 0＝配らない）:
-#   a. qdrant-dev（と審議会DB 有効時の qdrant-delib）のマウント元＝このフォルダの data/qdrant（測る索引＝配る索引）と、
+#   a. qdrant-dev（と審議会DB 有効時の qdrant-delib・海外政策文書DB 有効時の qdrant-foreign）のマウント元＝このフォルダの data/qdrant（測る索引＝配る索引）と、
 #      その Qdrant が応答する（止まったコンテナでも docker inspect は通る＝マウント元だけでは、ゲートが全部通った後で
 #      初めて止まる・2026-10-12 staging）
 #   b. 配布に使う AWS のプロファイルが通る（sts。ログインからの経過時間は人の判断＝表示だけ）
 #   c. COLLECTION_NAME＝env ファイルの RECOMMENDATIONS_COLLECTION_NAME（シェルに別の値があれば中止）・
-#      DELIB_COLLECTION は未設定か deliberations_v1（配布・箱の unit はこの名前で決め打ち）
-#   d. 検索の調整値（recommendations・deliberations の config が os.getenv で読む名前）がシェルに export されていない
+#      DELIB_COLLECTION は未設定か deliberations_v1・FOREIGN_COLLECTION は未設定か foreign_v1（配布・箱の unit はこの名前で決め打ち）
+#   d. 検索の調整値（recommendations・deliberations・foreign の config が os.getenv で読む名前）がシェルに export されていない
 #   e. ゲートを回す python の依存＝箱のロック（check_lock.py）
 #   f. 政策主張DB の BM25 語彙の n_docs＝qdrant-dev の点数（語彙と索引が同じ時点）
 #   g. コードの範囲（*/data/ 以外）に未コミットの差分が無い（tar は HEAD から作る＝測ったコードと配るコードを揃える）
@@ -55,14 +55,15 @@ pf_tuning() { # 検索の調整値の混入（名前は config から拾う＝�
   # 走査の対象＝検索の構成を env から読むファイル（各コーパスの config・Qdrant の接続先を読む 2 つ）
   for n in $(grep -ohE 'os\.(getenv|environ\.get)\("[A-Z0-9_]+"' \
                "$REPO_DIR/recommendations/core/config.py" "$REPO_DIR/deliberations/core/config.py" \
+               "$REPO_DIR/foreign/core/config.py" \
                "$REPO_DIR/recommendations/core/qdrant_store.py" "$REPO_DIR"/polyarchy_retrieval/*.py \
              | sed -E 's/.*\("//; s/"$//' | sort -u); do
     v="$(printenv "$n" || true)"
     [[ -z "$v" ]] && continue
     case "$n" in
       ANTHROPIC_API_KEY|OPENAI_API_KEY|INGEST_NUM_WORKERS|EMBED_TIMEOUT) ;;   # 鍵・取込だけが読む値＝検索の結果を変えない
-      COLLECTION_NAME|DELIB_COLLECTION) ;;                                    # c で検査する
-      DELIB_QDRANT_URL) ;;                                                    # release.sh 自身がゲートと束の書き出しに使う
+      COLLECTION_NAME|DELIB_COLLECTION|FOREIGN_COLLECTION) ;;                 # c で検査する
+      DELIB_QDRANT_URL|FOREIGN_QDRANT_URL) ;;                                                 # release.sh 自身がゲートと束の書き出しに使う
       QDRANT_URL) [[ "$v" == "http://localhost:6333" ]] || bad+=("QDRANT_URL=${v}（ゲートは :6333 の qdrant-dev を測る）") ;;
       VECTOR_BACKEND) [[ "$v" == "qdrant" ]] || bad+=("VECTOR_BACKEND=${v}") ;;
       *) bad+=("${n}=${v}") ;;
@@ -134,6 +135,10 @@ preflight() {
     pf_mount qdrant-delib "$REPO_DIR/deliberations/data/qdrant" || return 1
     pf_alive qdrant-delib "${DELIB_QDRANT_URL:-http://localhost:6340}" || return 1
   fi
+  if [[ "${ENABLE_FOREIGN_APP:-false}" == "true" ]]; then
+    pf_mount qdrant-foreign "$REPO_DIR/foreign/data/qdrant" || return 1
+    pf_alive qdrant-foreign "${FOREIGN_QDRANT_URL:-http://localhost:6350}" || return 1
+  fi
   # b. 配布に使うプロファイル（読み取りだけ）
   aws sts get-caller-identity --profile "$AWS_PROFILE" >/dev/null 2>&1 \
     || { pf_fail "AWS プロファイル ${AWS_PROFILE} が通らない（aws sso login --profile ${AWS_PROFILE}）"; return 1; }
@@ -147,6 +152,10 @@ preflight() {
   export COLLECTION_NAME="$want"
   if [[ -n "${DELIB_COLLECTION:-}" && "$DELIB_COLLECTION" != "deliberations_v1" ]]; then
     pf_fail "DELIB_COLLECTION=${DELIB_COLLECTION}（配布と箱は deliberations_v1 決め打ち＝開発用の名前のまま release しない）"
+    return 1
+  fi
+  if [[ -n "${FOREIGN_COLLECTION:-}" && "$FOREIGN_COLLECTION" != "foreign_v1" ]]; then
+    pf_fail "FOREIGN_COLLECTION=${FOREIGN_COLLECTION}（配布と箱は foreign_v1 決め打ち＝開発用の名前のまま release しない）"
     return 1
   fi
   echo "  ✓ コレクション名 ${COLLECTION_NAME}（env ファイル由来）"

@@ -29,5 +29,6 @@ sync_one stats "$REPO_DIR/stats/data/query_log" stats/query_log
 sync_one companies "$REPO_DIR/companies/data/query_log" companies/query_log
 sync_one deliberations "$REPO_DIR/deliberations/data/query_log" deliberations/query_log
 sync_one intlstats "$REPO_DIR/intlstats/data/query_log" intlstats/query_log
+sync_one foreign "$REPO_DIR/foreign/data/query_log" foreign/query_log
 date -Is > "$STATE/last_run"
 exit $rc
