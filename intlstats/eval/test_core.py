@@ -255,6 +255,11 @@ def test_series_declarations() -> None:
     texts.update({f"dataset_notes.{k}.{kk}": str(v) for k, d in (("sdbs", SDBS_ANALYSIS_NOTES), ("stan", STAN_ANALYSIS_NOTES)) for kk, v in d.items()})
     bare = [k for k, t in texts.items() for m in domestic.finditer(t) if "統計参照DB" not in t[max(0, m.start() - 12):m.start()]]
     assert not bare, f"国内の系列に触れているのに「統計参照DB」が添えていない {bare[:3]}"
+    # 季節調整：表題・取得元の指定と欄が食い違わない（欄は検索結果にそのまま出る＝「季節調整済」の系列が false と返っていた・2026-12-06）
+    said = {s.series_id: ("季節調整済" in s.title or (s.accessor or {}).get("params", {}).get("s_adj") == "SA") for s in ss}
+    bad = [sid for sid, sa in said.items() if sa != reg.series[sid].seasonal_adjustment]
+    assert not bad, f"季節調整の欄が表題・取得元の指定と違う {bad[:3]}"
+    assert sum(said.values()) >= 3, "季節調整済の系列が見つからない（表題の語が変わって検査が空振りしている）"
 
 
 def test_update_wiring() -> None:
@@ -343,7 +348,7 @@ TESTS = (
     ("目録・一覧・検索・ヘルスチェックは値を抱え込まない", test_listing_holds_no_values),
     ("既定の登録簿が定義から作り直したものと同じ", test_default_registry_matches_definition),
     ("統計参照DB を読み込まない", test_does_not_read_stats),
-    ("収録した系列の宣言（数の下限・部門・再配布条件・期の定義・dims・国内の系列への言及）", test_series_declarations),
+    ("収録した系列の宣言（数の下限・部門・再配布条件・期の定義・dims・国内の系列への言及・季節調整の欄）", test_series_declarations),
     ("更新の配線の網羅（取得元の型 → 定型更新と鮮度確認）", test_update_wiring),
     ("評価セット（問の数の下限・正例は国を書く・標的が登録簿にある）", test_eval_sets),
     ("実データ：目録・一覧・検索・ヘルスチェックは値を抱えない・収録期間は全部を読んだ範囲と同じ", test_real_store_holds_no_values),

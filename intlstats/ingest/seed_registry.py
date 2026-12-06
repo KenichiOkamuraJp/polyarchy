@@ -307,34 +307,35 @@ def intl_series() -> list[Series]:
 def us_eu_monthly_series() -> list[Series]:
     """米 BLS（CPI・失業率）・Eurostat（HICP・失業率）＝月次の指標。"""
     out: list[Series] = []
-    for meas, code, ttl, unit, tags, note in (
-            ("cpi_u", "CUUR0000SA0", "米国 消費者物価指数（CPI-U・全品目・原数値）", "指数（1982-84年=100）", (TAG_MACRO,),
+    # sa＝取得元が季節調整済として公表している系列か（表題・取得元の指定と揃える＝検索結果の seasonal_adjustment の欄に出る）
+    for meas, code, ttl, unit, tags, sa, note in (
+            ("cpi_u", "CUUR0000SA0", "米国 消費者物価指数（CPI-U・全品目・原数値）", "指数（1982-84年=100）", (TAG_MACRO,), False,
              "原数値（NSA）。前年比は収録しない（BLS API v1 は指数のみ＝計算しない）。"),
-            ("cpi_u_sa", "CUSR0000SA0", "米国 消費者物価指数（CPI-U・全品目・季節調整済）", "指数（1982-84年=100）", (TAG_MACRO,),
+            ("cpi_u_sa", "CUSR0000SA0", "米国 消費者物価指数（CPI-U・全品目・季節調整済）", "指数（1982-84年=100）", (TAG_MACRO,), True,
              "季節調整済（SA）。"),
-            ("unemployment_rate", "LNS14000000", "米国 失業率（季節調整済）", "％", (TAG_LABOR, TAG_MACRO),
+            ("unemployment_rate", "LNS14000000", "米国 失業率（季節調整済）", "％", (TAG_LABOR, TAG_MACRO), True,
              "季節調整済。IMF WEO の年平均失業率（imf.weo.unemployment_rate）とは別系列。")):
         out.append(_s(series_id=f"bls.us.{meas}.m.cty", title=f"{ttl}（月次）",
                     org="bls", org_name="米国労働統計局（BLS）", source_url="https://www.bls.gov/data/",
                     unit=unit, granularity="月次", freq="m", dataset="us",
-                    measure=meas, region_level="cty", region_codes=("USA",),
+                    measure=meas, seasonal_adjustment=sa, region_level="cty", region_codes=("USA",),
                     stat_name="BLS Public Data API", table_id=code, table_title="BLS timeseries",
                     policy_tags=tags, first_period="1970-01",
                     accessor={"type": "bls_api", "series": code, "start": 1970},
                     citation_template=f"米国労働統計局（BLS）Public Data API（{code}・{ttl}／" + "{period}）取得 {retrieved_at}",
                     notes=note + " 1970年から収録（原典はさらに遡る＝API 枠の節約で 1970 起点）。region=USA。", status="registered"))
     EURO4 = ("DE", "FR", "IT", "ES")
-    for meas, ds_, params, ttl, unit, tags, note in (
-            ("hicp_yoy", "prc_hicp_manr", {"coicop": "CP00", "unit": "RCH_A"}, "HICP 総合 前年同月比", "％（前年同月比）", (TAG_MACRO,),
+    for meas, ds_, params, ttl, unit, tags, sa, note in (
+            ("hicp_yoy", "prc_hicp_manr", {"coicop": "CP00", "unit": "RCH_A"}, "HICP 総合 前年同月比", "％（前年同月比）", (TAG_MACRO,), False,
              "★実測（2026-08-29）＝Eurostat の提供が 2025-12 で止まっている（原典側の提供状況＝埋めない）。"),
             ("unemployment_rate", "une_rt_m", {"s_adj": "SA", "age": "TOTAL", "sex": "T", "unit": "PC_ACT"},
-             "失業率（季節調整済・15〜74歳）", "％（労働力人口比）", (TAG_LABOR, TAG_MACRO),
+             "失業率（季節調整済・15〜74歳）", "％（労働力人口比）", (TAG_LABOR, TAG_MACRO), True,
              "季節調整済。2026-06/07 まで現行（実測）。")):
         out.append(_s(series_id=f"eurostat.eu.{meas}.m.cty", title=f"Eurostat {ttl}（独仏伊西・月次）",
                     org="eurostat", org_name="欧州連合統計局（Eurostat）",
                     source_url=f"https://ec.europa.eu/eurostat/databrowser/product/view/{ds_}",
                     unit=unit, granularity="月次", freq="m", dataset="eu",
-                    measure=meas, region_level="cty", region_codes=("DEU", "FRA", "ITA", "ESP"),
+                    measure=meas, seasonal_adjustment=sa, region_level="cty", region_codes=("DEU", "FRA", "ITA", "ESP"),
                     stat_name=f"Eurostat {ds_}", table_id=ds_, table_title=ttl,
                     policy_tags=tags, first_period="1997-01",
                     accessor={"type": "eurostat_api", "dataset": ds_, "params": params, "geo": list(EURO4)},
