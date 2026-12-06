@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>foreign（海外政策文書DB） — Polyarchy</title>
+<style>:root{--fg:#1e1e1e;--bg:#fff;--muted:#666;--line:#ddd;--accent:#1f4e79}
+@media(prefers-color-scheme:dark){:root{--fg:#e8e8e8;--bg:#151515;--muted:#aaa;--line:#333;--accent:#8fb8e8}}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;line-height:1.7}
+main{max-width:820px;margin:0 auto;padding:2rem 1.2rem}
+h1{font-size:1.6rem;border-bottom:1px solid var(--line);padding-bottom:.4rem}
+h2{font-size:1.2rem;margin-top:2rem}
+table{border-collapse:collapse;width:100%;font-size:.95rem}
+th,td{border:1px solid var(--line);padding:.4rem .6rem;text-align:left;vertical-align:top}
+code{background:rgba(127,127,127,.15);padding:.1rem .3rem;border-radius:3px}
+pre{background:rgba(127,127,127,.12);padding:.8rem;overflow-x:auto}
+footer{max-width:820px;margin:2rem auto;padding:1rem 1.2rem;color:var(--muted);border-top:1px solid var(--line);font-size:.9rem}
+nav a{margin-right:1rem}
+a{color:var(--accent)}
+.note{border-left:4px solid var(--accent);padding:.4rem .8rem;background:rgba(127,127,127,.08)}
+</style></head><body>
+<main>
+<nav><a href="/">Polyarchy</a><a href="/stats">stats（統計参照DB）</a><a href="/intlstats">intlstats（海外統計DB）</a><a href="/recommendations">recommendations（政策主張DB）</a><a href="/companies">companies（企業情報DB）</a><a href="/deliberations">deliberations（審議会議事録DB）</a><a href="/foreign">foreign（海外政策文書DB）</a><a href="/terms">利用規約</a><a href="/privacy">プライバシーポリシー</a></nav>
+
+<h1>foreign — 海外政策文書DB（Polyarchy）</h1>
+<p>更新日：2026-12-06</p>
+<p><strong>外国政府と国際機関（EU を含む）が発行した政策文書</strong>＝国家戦略・政策枠組み・行政命令・白書・法案（提案の段階）を、Claude から検索するためのリモート MCP サーバです。
+文書は<strong>発行した主体のサイトの正本を、原語のまま</strong>収録しています（非公式の翻訳・第三者の写しは入れていません）。返すのは<strong>原文の抜粋と出典</strong>（国または国際機関・発行機関・文書名・発行日・文書種別・言語・頁または条・原文 URL・利用条件）です。該当がなければ結果は空で返ります。</p>
+<p class="note">抜粋は原文（英語・ドイツ語など）のままです。<strong>サーバは翻訳も要約もしません</strong>（訳と要約は利用者ご自身の Claude が行います）。日本の主体の文書は <a href="/recommendations">recommendations（政策主張DB）</a>と <a href="/deliberations">deliberations（審議会議事録DB）</a>に、統計の値は <a href="/intlstats">intlstats（海外統計DB）</a>と <a href="/stats">stats（統計参照DB）</a>にあり、ここには入っていません。</p>
+
+<h2>接続</h2>
+<ol>
+<li>claude.ai → Customize → Connectors → <em>Add custom connector</em>。名前 <code>Polyarchy foreign</code>、URL <code>https://foreign.polyarchy.net/mcp</code>。</li>
+<li>「Connect」→ ブラウザで開くログイン画面でサインイン。初回はメールアドレスとパスワードでアカウントを登録します（登録のときに 6 桁の確認コードがメールで届きます）。現在は無償で提供しています（料金については<a href="/terms">利用規約</a>をご覧ください）。</li>
+<li>Claude Code：<code>claude mcp add --transport http polyarchy-foreign https://foreign.polyarchy.net/mcp</code>。</li>
+<li>会話の中で「海外政策文書DB で」と書くと確実に呼ばれます。</li>
+</ol>
+
+<h2>ツール（すべて読み取り専用）</h2>
+<table>
+<tr><th>ツール</th><th>何をするか</th><th>主な引数</th></tr>
+<tr><td><code>search_foreign_policy_docs</code></td><td>外国政府・国際機関の政策文書の検索（関連度順の原文の抜粋＋出典）</td><td><code>query</code>・<code>countries</code>（国＝ISO の 3 文字コード）・<code>intl_orgs</code>（EU・国際機関のコード）・<code>orgs</code>（発行機関）・<code>since</code>/<code>until</code>（発行日 YYYYMMDD）・<code>langs</code>（文書の言語）・<code>doc_kinds</code>（文書種別）・<code>policy_tags</code>（分野）・<code>top_k</code>（既定 5・上限 20）</td></tr>
+<tr><td><code>list_foreign_orgs</code></td><td>収録している主体（発行機関）と文書の一覧（検索ではなく一覧）。主体ごとの国または国際機関・文書の数・期間・言語・利用条件と、文書の題名・発行日・原文 URL。絞り込みに使える値（<code>vocabulary</code>）も返る</td><td><code>countries</code>・<code>intl_orgs</code>・<code>orgs</code>（どれも省略可）</td></tr>
+</table>
+<p>国や機関を特定した問は <code>countries</code>・<code>intl_orgs</code> で絞ります。収録に無い国・機関で絞ると結果は空で、収録している主体の一覧が返ります（ほかの国の文書で補いません）。絞り込みに使えるコードは <code>list_foreign_orgs</code> の <code>vocabulary</code> で確かめられます。</p>
+
+<h2>使ってみる（プロンプト例）</h2>
+<ol>
+<li>「海外政策文書DB で、英国の国家宇宙戦略は防衛の衛星通信にいくら投じるとしているか。原文の該当箇所と頁も」</li>
+<li>「海外政策文書DB で、米国の 2025 年 12 月の大統領令は、月への有人の帰還をいつまでとしているか」</li>
+<li>「海外政策文書DB で、インドの宇宙政策 2023 は ISRO の役割を何としているか。原文を引用して日本語に訳して」</li>
+<li>「海外政策文書DB で、EU の宇宙法の提案（EU Space Act）は、宇宙機の運用者に衝突回避（collision avoidance）のサービスへの加入を義務づけているか。英語で検索して、条の番号と、成立した法令かどうかも」</li>
+<li>「政策主張DB で日本の宇宙基本計画が宇宙状況把握について述べている箇所を探し、海外政策文書DB で米国の宇宙優先枠組みの該当箇所と並べて」</li>
+</ol>
+
+<h2>結果の見方</h2>
+<table>
+<tr><th>項目</th><th>意味</th></tr>
+<tr><td><code>country</code>・<code>intl_org</code></td><td>国（ISO の 3 文字コード）または国際機関のコード。どちらか一方だけが入ります（EU は国ではなく <code>intl_org</code>）</td></tr>
+<tr><td><code>org</code>・<code>org_name</code></td><td>発行機関のコードと名前（原語の正式名）</td></tr>
+<tr><td><code>title</code>・<code>date</code>・<code>doc_kind</code>・<code>lang</code></td><td>文書名（原語）・発行日・文書種別（戦略／政策枠組み／行政命令／法案／白書／政策文書）・文書の言語。どれも運営者が原本と発行元のページで確かめて登録した値で、本文から推定していません</td></tr>
+<tr><td><code>page</code>、または <code>section</code>・<code>paragraphs</code></td><td>抜粋の場所。PDF の文書は頁、HTML の文書（EU の法案）は見出しと段落の通し番号の範囲</td></tr>
+<tr><td><code>text</code></td><td>原文の抜粋（1 件 1,200 字まで・原語のまま）</td></tr>
+<tr><td><code>source_url</code></td><td>発行した主体のサイトの原文の URL（PDF は該当の頁へ）</td></tr>
+<tr><td><code>license</code></td><td>その主体の利用条件の区分（◎＝出典を示せば再配布・商用利用可／○＝可だが条件あり）と条件の 1 行。下の「取得元と利用条件」を見てください</td></tr>
+<tr><td><code>notes</code></td><td>注記。文書種別が法案のときは「提案の段階の文書（成立した法令の本文ではない）」が付きます</td></tr>
+<tr><td><code>hint</code></td><td>検索語が日本語のときに付く案内（同じ問を文書の言語に訳して渡すと当たりやすい）</td></tr>
+</table>
+
+<h2>収録範囲（2026-12-06）</h2>
+<p>最初の収録は<strong>宇宙政策</strong>の 8 文書です。文書は 1 本ずつ名前で登録しており、一覧のページから自動で増やしてはいません。</p>
+<table>
+<tr><th>国・機関</th><th>発行機関</th><th>文書</th><th>発行日</th><th>種別</th><th>言語</th></tr>
+<tr><td>米国</td><td>Executive Office of the President</td><td>Executive Order 14369: Ensuring American Space Superiority</td><td>2025-12-23</td><td>行政命令</td><td>英語</td></tr>
+<tr><td>米国</td><td>Executive Office of the President</td><td>Executive Order 14335: Enabling Competition in the Commercial Space Industry</td><td>2025-08-19</td><td>行政命令</td><td>英語</td></tr>
+<tr><td>米国</td><td>The White House</td><td>United States Space Priorities Framework</td><td>2021-12-01</td><td>政策枠組み</td><td>英語</td></tr>
+<tr><td>英国</td><td>UK Space Agency</td><td>National Space Strategy</td><td>2021-09-27</td><td>戦略</td><td>英語</td></tr>
+<tr><td>英国</td><td>UK Space Agency</td><td>National Space Strategy: technical annex</td><td>2021-09-27</td><td>戦略</td><td>英語</td></tr>
+<tr><td>EU</td><td>European Commission</td><td>Proposal for a Regulation on the safety, resilience and sustainability of space activities in the Union (EU Space Act) COM(2025) 335 final</td><td>2025-06-25</td><td>法案（提案の段階）</td><td>英語</td></tr>
+<tr><td>ドイツ</td><td>Bundesregierung</td><td>Raumfahrtstrategie der Bundesregierung (Deutscher Bundestag Drucksache 20/8550)</td><td>2023-09-28</td><td>戦略</td><td>ドイツ語</td></tr>
+<tr><td>インド</td><td>Indian Space Research Organisation</td><td>Indian Space Policy - 2023</td><td>2023-04-20</td><td>政策文書</td><td>英語</td></tr>
+</table>
+<p>米国の大統領令の発行日は Federal Register の掲載日です（署名はその数日前）。ドイツの戦略は 2023-09-27 の閣議決定で、連邦議会の印刷物として翌日に発行されたものを収録しています。これ以外の国・国際機関の文書、成立した法令の本文、議会の公聴会・議事録は未収録です。いま収録している主体と文書は <code>list_foreign_orgs</code> で確かめられます。</p>
+
+<h2 id="sources">取得元と利用条件</h2>
+<p>どの文書も、発行した主体の公式サイトに掲載された正本です。利用条件は主体ごとに違います（運営者が各サイトの原文で確かめたもの。法的助言ではありません）。</p>
+<table>
+<tr><th>主体</th><th>区分</th><th>利用条件</th><th>原文</th></tr>
+<tr><td>米国（大統領府・ホワイトハウス）</td><td>◎</td><td>米連邦政府の著作物（著作権の保護なし）。出典を示す</td><td><a href="https://www.whitehouse.gov/copyright/">whitehouse.gov/copyright</a></td></tr>
+<tr><td>英国（UK Space Agency）</td><td>◎</td><td>Open Government Licence v3.0（出典の表示で商用を含め利用可。文書の中の第三者の著作物〔写真など〕は対象外）</td><td><a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/">Open Government Licence v3.0</a></td></tr>
+<tr><td>EU（欧州委員会）</td><td>◎</td><td>EUR-Lex の法的文書は商用を含め再利用可（Decision 2011/833/EU）。出典を示す</td><td><a href="https://eur-lex.europa.eu/content/legal-notice/legal-notice.html">EUR-Lex Legal notice</a></td></tr>
+<tr><td>ドイツ（連邦政府・連邦議会の印刷物）</td><td>◎</td><td>公的著作物（著作権法 5 条・著作権の保護なし）。<strong>改変しない</strong>（62 条）・出典を示す（63 条）</td><td><a href="https://www.bundestag.de/services/impressum">bundestag.de Impressum</a></td></tr>
+<tr><td>インド（ISRO）</td><td>○</td><td>特別の許可なく複製可。<strong>正確に複製する</strong>・出典を目立つように示す・誤解を招く文脈や中傷に使わない</td><td><a href="https://www.isro.gov.in/Website_Policy.html">ISRO Website Policy</a></td></tr>
+</table>
+<p>本サービスは文字だけを取り出しています（写真・図は持ちません）。抜粋は原文の語のまま返します。引用するときは出典（国または機関・文書名・発行日・頁または条・URL）を示し、ドイツとインドの文書は条件のとおり、原文を変えずに使ってください。内容は原典で確認してください（本サービスは内容を保証しません）。</p>
+
+<h2>収集する情報</h2>
+<p>ツール名・引数（検索語・絞り込み条件）・該当件数・時刻・利用者のメールアドレスのハッシュ値を 30 日間記録し、収録の拡充と品質改善に使います。会話本文は取得しません。詳細は<a href="/privacy">プライバシーポリシー</a>。</p>
+
+<h2>制限</h2>
+<ul>
+<li>検索語は、文書の言語に訳して渡すと当たりやすくなります（英語の文書なら英語、ドイツ語の文書ならドイツ語。固有名詞・数字・制度名は原語で）。日本語のままでも受けますが弱くなります。</li>
+<li>国や機関で絞らずに聞くと、収録している中で近い文書が返ります。返り値の国・機関・文書名を見て、聞きたい主体の文書かを確かめてください。</li>
+<li>法案は提案の段階の文書です。成立したか・その後に修正されたかは、本サービスからは分かりません。</li>
+<li>長い文書では、同じ事実が複数の頁・条に書かれていることがあります。検索は関連度の順で、文書の全文を順にたどる機能はありません（全文は原文 URL で）。</li>
+<li>レート制限があります（通常の対話利用では到達しません）。</li>
+</ul>
+
+<h2>サポート</h2>
+<p>kenichi.okamura.jp@gmail.com — 接続できない・記述が原典と違う・帰属（国・発行機関・発行日）の誤り・収録の希望・脆弱性の報告。</p>
+</main>
+<footer>
+運営者：岡村 健一（個人運営）／サポート・脆弱性報告の連絡先：kenichi.okamura.jp@gmail.com<br>
+Polyarchy は Anthropic 社の製品ではありません。Claude は Anthropic PBC の商標です。
+</footer></body></html>
