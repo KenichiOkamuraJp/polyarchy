@@ -845,6 +845,87 @@ def test_guard_path_rule():
     assert expr("") == ""
 
 
+def test_guard_path_rules_merged():
+    """入口ガードのパスの規則は全サービスで 1 本（deploy/scripts/cloudflare-guard.sh の path_rules_merged・2026-12-06・B37）。
+    Cloudflare の Free プランはカスタムルールが 5 本まで＝サービスごとに 1 本だと 6 つ目のサービスで書けなくなる。
+    まとめた 1 本の式は、サービスごとに 1 本だったときの式をそのまま節にして or でつないだもの（節の中身を変えない）。
+    apply はサービス単位のまま＝ほかのホストの節は Cloudflare にある式から引き継ぐ（落とすと、そのホストの防御が黙って消える）。"""
+    import json
+    import shutil
+    import subprocess
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    if not shutil.which("jq"):      # ガードそのものが jq を使う＝jq の無い PC ではガードを流せない（守るものが無い）
+        print("     test_guard_path_rules_merged: jq が無い＝飛ばす", file=sys.stderr)
+        return
+    env = {"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "ZONE_NAME": "example.com"}
+
+    def clause(host: str, path: str) -> str:
+        r = subprocess.run(["bash", "-c", "source deploy/scripts/cloudflare-guard.sh; path_rule_expr"], cwd=root,
+                           capture_output=True, text=True, timeout=30, env=dict(env, MCP_HOST=host, MCP_PATH=path))
+        assert r.returncode == 0 and r.stdout, r.stderr
+        return r.stdout.strip()
+
+    def merged(now: list, host: str, new_clause: str):
+        r = subprocess.run(["bash", "-c", 'source deploy/scripts/cloudflare-guard.sh; path_rules_merged "$NOW" "$HOST" "$CLAUSE"'],
+                           cwd=root, capture_output=True, text=True, timeout=30,
+                           env=dict(env, NOW=json.dumps(now), HOST=host, CLAUSE=new_clause))
+        return r.returncode, (json.loads(r.stdout) if r.returncode == 0 else r.stderr)
+
+    hosts = ["recommendations", "stats", "companies", "deliberations", "intlstats"]
+    tags = ["mcp", "stats", "companies", "deliberations", "intlstats"]
+    old = {h: clause(f"{h}.example.com", "/mcp") for h in hosts}
+    other = {"id": "x1", "action": "skip", "expression": '(http.host eq "www.example.com")', "description": "someone-elses-rule"}
+    ip = {"action": "block", "expression": '(http.host eq "stats.example.com" and not ip.src in {192.0.2.1})',
+          "description": "polyarchy-stats-ip-allowlist", "enabled": True}
+    legacy = [other] + [{"id": f"r{i}", "action": "block", "expression": old[h], "description": f"polyarchy-{t}-secret-path",
+                         "enabled": True} for i, (h, t) in enumerate(zip(hosts, tags))] + [ip]
+
+    # ① サービスごとに 1 本だった 5 本＋6 つ目のサービス → 1 本（節 6 つ・既存の節は 1 文字も変わらない・ほかの規則は残る）
+    foreign = clause("foreign.example.com", "/mcp")
+    rc, out = merged(legacy, "foreign.example.com", foreign)
+    assert rc == 0, out
+    assert [r["description"] for r in out] == ["someone-elses-rule", "polyarchy-stats-ip-allowlist", "polyarchy-paths"], out
+    assert out[0] == other and out[1] == ip, out
+    rule = out[-1]
+    assert rule["action"] == "block" and rule["enabled"] is True and "id" not in rule, rule
+    assert rule["expression"] == " or ".join([old[h] for h in hosts] + [foreign]), rule["expression"]
+    assert len(out) <= 5 and len(rule["expression"]) < 4096, (len(out), len(rule["expression"]))
+
+    # ② もう一度同じ内容で apply しても変わらない（冪等）／既存のホストは同じ位置で入れ替わる（秘密パスへ切り替え）
+    rc, again = merged(out, "foreign.example.com", foreign)
+    assert rc == 0 and again == out, again
+    secret = clause("stats.example.com", "/mcp-0123abcd")
+    rc, swapped = merged(out, "stats.example.com", secret)
+    want = [old["recommendations"], secret, old["companies"], old["deliberations"], old["intlstats"], foreign]
+    assert rc == 0 and swapped[-1]["expression"] == " or ".join(want), swapped
+    assert 'not starts_with(http.request.uri.path, "/mcp-0123abcd")' in swapped[-1]["expression"]
+
+    # ③ 節が空（パスの値が無い・remove）＝そのホストの節だけ外れる／最後の 1 つを外すと規則ごと無くなる
+    rc, dropped = merged(out, "companies.example.com", "")
+    assert rc == 0 and "companies.example.com" not in dropped[-1]["expression"], dropped
+    assert dropped[-1]["expression"].count("http.host eq") == 5, dropped
+    rc, none = merged([{"action": "block", "expression": foreign, "description": "polyarchy-paths"}], "foreign.example.com", "")
+    assert rc == 0 and none == [], none
+
+    # ④ 節として読めない式・対象と違うホストの節＝失敗する（黙って落とさない）
+    broken = [{"action": "block", "expression": "(ip.src in {192.0.2.1})", "description": "polyarchy-paths"}]
+    rc, err = merged(broken, "foreign.example.com", foreign)
+    assert rc != 0 and "節として読めない式" in err, (rc, err)
+    rc, err = merged(out, "stats.example.com", foreign)
+    assert rc != 0 and "新しい節のホストが対象と違う" in err, (rc, err)
+
+    # ⑤ 入口：plan は書かない道（DRY_RUN）を通り、apply・remove は従来どおり put する／上限の確認が書き込みの前にある
+    sh = (root / "deploy/scripts/cloudflare-guard.sh").read_text(encoding="utf-8")
+    assert 'plan)   guard_consistency; DRY_RUN=1 cmd_apply' in sh, "plan の入口が無い"
+    body = sh[sh.index("cmd_apply() {"):sh.index("cmd_remove() {")]
+    assert body.index("path_rules_merged") < body.index("check_custom_rules") < body.index("put_rules http_request_firewall_custom"), "順が違う"
+    put = sh[sh.index("put_rules() {"):sh.index("# ── サブコマンド")]
+    assert put.index('"${DRY_RUN:-}" == "1"') < put.index("cf PUT"), "plan が書き込みの前で戻らない"
+    assert "-secret-path\"), enabled" not in sh, "サービスごとに 1 本のパスの規則を作る行が残っている"
+
+
 def test_disabled_service_gets_no_capture_dir():
     """有効にしていないサービスの捕捉ログのフォルダを、箱の bootstrap（新しい箱で燃料を戻す所）が作らない（2026-12-05）。
     海外統計DB は登録簿（git 追跡）が data/ にある＝無効な箱にも data/ が在り、「data/ が無ければ飛ばす」では見分けられない。

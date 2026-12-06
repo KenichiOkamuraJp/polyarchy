@@ -207,7 +207,7 @@ bash scripts/cloudflare-guard.sh status   # 同じ環境変数で＝レート制
 ```
 - **レート制限**は Free プランの 1 本を全ホストで共有し、apply はそれを `RL_HOSTS` の内容で**作り直す**（既定＝10 秒で 200 本・`RATE_PER_MIN` で変えられる）。
   鍵は接続元 IP＝コネクタ経由の利用はベンダー（Anthropic・OpenAI）のサーバの IP にまとまる＝利用者ごとの上限にはならない（大人数で共有の上限に当たるかは導入後の利用で見る・1 人の大量の利用はアラーム top-user＝RUNBOOK §1）。
-- WAF のカスタムルールは Free プランで 5 本まで（いまはサービスごとに 1 本＝4 本）。
+- WAF のカスタムルールは Free プランで 5 本まで＝パスの規則は全サービスで 1 本（`polyarchy-paths`・ホストごとの節を or でつなぐ・2026-12-06）。上のループは apply のたびに「既存の節 ∪ そのホストの節」へ作り直す＝終わりの `status` で、パスの規則の節とレート制限のホストがサービスの数だけ並ぶこと。書く前に内容を見るなら、同じ環境変数で `apply` の代わりに `plan`（何も書かない）。
 - Cloudflare の API トークン（Zone:Read＋WAF:Edit）は `CF_API_TOKEN` か macOS の Keychain `cloudflare-api-token`（`cloudflare-guard.sh` 冒頭）。
 
 > **★IP 許可リストは作らない（2026-08-27/28 に廃止）**：Claude・ChatGPT のコネクタは、利用者の PC ではなくベンダーのサーバから接続する

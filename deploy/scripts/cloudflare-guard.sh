@@ -3,6 +3,7 @@
 # Cloudflare 入口ガード（MCP エンドポイントの IP 許可リスト ＋ レート制限）
 #
 #   bash cloudflare-guard.sh status              現在のルールと設定値を表示（読み取りのみ）
+#   bash cloudflare-guard.sh plan  [strict|connector]   apply が書く内容を表示（読み取りのみ＝何も書かない）
 #   bash cloudflare-guard.sh apply [strict|connector]   ルールを適用（既定 connector）
 #   ★現行方針（2026-08-28〜）：IP 許可は廃止＝IP_ALLOWLIST の既定は off（秘密パス＋レート制限のみ適用）。
 #     strict/connector のモード・許可IPの説明は IP_ALLOWLIST=on を明示した場合にだけ意味を持つ（歴史的経緯）。
@@ -14,15 +15,20 @@
 #     「既存ルールの式にあるホスト ∪ MCP_HOST」を自動で引き継ぐ（2026-09-22〜。それ以前は MCP_HOST だけに
 #     置き換わり、新サービスで apply すると既存ホストがレート制限から外れる事故があった＝staging 実測）。
 #     ホストを外したいときだけ RL_HOSTS を明示する。apply 後は status でレート制限の式を確認する。
-#   ★WAF カスタムルールは Free プランで 5 本まで＝パスの規則はサービスごとに 1 本（IP_ALLOWLIST=on ならもう 1 本）。
-#     サービスを足して 5 本になる変更のときに、ホストをまとめた 1 本の式にする（残タスク B37。上限を超えたときの apply の動きは未確認）。
+#   ★WAF カスタムルールは Free プランで 5 本まで＝パスの規則は全サービスで 1 本（description は polyarchy-paths 固定・
+#     2026-12-06〜・残タスク B37）。式は、ホストごとの節 `(http.host eq "<ホスト>" and not …)` を or でつないだもの＝節の中身は
+#     サービスごとに 1 本だったときの式と同じ。apply はサービス単位のまま＝「既存の式の節 ∪ MCP_HOST の節」に作り直す
+#     （レート制限の RL_HOSTS と同じ持ち方。ほかのホストの節は Cloudflare にある式から引き継ぐ＝ほかのサービスの SSM は読まない）。
+#     サービスごとに 1 本だった旧い規則（polyarchy-<SERVICE>-secret-path）が残っていれば、最初の apply が全部を 1 本へまとめる。
+#     IP_ALLOWLIST=on の規則はサービスごとに 1 本のまま（既定は作らない）。5 本を超える・式が 4096 文字を超えるときは書く前に止まる。
 #   ★パスの規則は SSM の値で決まる（2026-10-10〜）：
 #     秘密パス（`/mcp-<乱数>`）  … そのパスで始まるもの以外をエッジで遮断（従来どおり）。
 #     値として `/mcp`           … 秘密パスなしで公開する構成＝`/mcp`（と `/mcp/`）以外をエッジで遮断（無関係なパスを箱に届かせない）。
 #     値が無い・取得できない     … 規則を作らない（「`/mcp` 以外は遮断」を作ると、秘密パスで動いている箱の正規の要求が全部止まるため）。
 #     どの規則も /.well-known/・/cdn-cgi/・/healthz を除外する。
 #     ★秘密パスを外す・付けるときは「箱が新しいパスで待ち受けてから apply」＝先に apply すると、箱が切り替わるまで全部 403 になる。
-#   bash cloudflare-guard.sh remove              本スクリプトが作ったルールだけ削除
+#   bash cloudflare-guard.sh remove              本スクリプトが作ったルールだけ削除（パスの規則は MCP_HOST の節だけ外す＝
+#                                                SERVICE と MCP_HOST を対象のサービスに合わせる）
 #   bash cloudflare-guard.sh test                この端末から到達できるか確認
 #
 # ★モードの違い（重要・Anthropic 公式仕様に基づく）
@@ -120,6 +126,55 @@ path_rule_expr() {
   printf '(http.host eq "%s" and not %s and %s)' "$MCP_HOST" "$match" "$keep"
 }
 
+# パスの規則は全サービスで 1 本（B37・2026-12-06）＝Free プランのカスタムルールは 5 本まで。
+PATH_RULE_DESC="polyarchy-paths"
+CUSTOM_RULES_MAX_FREE=5      # Free プランのカスタムルールの上限
+RULE_EXPR_MAX_CHARS=4096     # 1 本の式の長さの上限
+
+# 現行のカスタムルールと、対象ホストの新しい節から、新しいカスタムルールを stdout に（純粋な計算＝通信しない・test_common が固定）。
+#   $1=現行のルール(JSON array)  $2=対象ホスト  $3=そのホストの新しい節（path_rule_expr の出力。空＝そのホストの節を外す）
+#   - パスの規則＝まとめた 1 本（polyarchy-paths）と、サービスごとに 1 本だった旧い規則（polyarchy-<SERVICE>-secret-path）。
+#     その式を節に分け、対象ホストの節を入れ替え（無ければ末尾に足す）、全部を 1 本にして末尾に置く。ほかの規則は触らない。
+#   - 節の形（`(http.host eq "<ホスト>" and …)`）で読めない式があれば失敗する（黙って落とすと、そのホストの防御が消える）。
+path_rules_merged() {
+  jq -n --argjson now "$1" --arg host "$2" --arg clause "$3" --arg desc "$PATH_RULE_DESC" '
+    def clauses: gsub("\\) or \\(http\\.host eq \""; ")\n(http.host eq \"") | split("\n");
+    def host_of: (capture("^\\(http\\.host eq \"(?<h>[^\"]+)\" and .*\\)$") | .h) // null;
+    def is_path_rule: (.description // "") as $d | ($d == $desc or ($d | test("^polyarchy-.+-secret-path$")));
+    [ $now[] | select(is_path_rule) | .expression | clauses[] ] as $old
+    | [ $old[] | select(host_of == null) ] as $bad
+    | if ($bad | length) > 0 then error("節として読めない式: " + ($bad | join(" / "))) else . end
+    | if $clause != "" and ($clause | host_of) != $host then error("新しい節のホストが対象と違う: " + $clause) else . end
+    | (reduce $old[] as $c ([]; ($c | host_of) as $h | if any(.[]; host_of == $h) then . else . + [$c] end)) as $uniq
+    | (if $clause == "" then [ $uniq[] | select(host_of != $host) ]
+       elif any($uniq[]; host_of == $host) then [ $uniq[] | if host_of == $host then $clause else . end ]
+       else $uniq + [$clause] end) as $new
+    | [ $now[] | select(is_path_rule | not) ]
+      + (if ($new | length) > 0
+         then [{action: "block", expression: ($new | join(" or ")), description: $desc, enabled: true}] else [] end)'
+}
+
+# 書く前の確認＝上限を超える内容を Cloudflare に送らない（超えたときの API の動きに頼らない）。
+check_custom_rules() { # $1=rules(JSON array)
+  local n len
+  n="$(printf '%s' "$1" | jq 'length')"
+  len="$(printf '%s' "$1" | jq '[.[] | .expression | length] | max // 0')"
+  [[ "$len" -le "$RULE_EXPR_MAX_CHARS" ]] \
+    || die "式が長すぎる（${len} 文字・上限 ${RULE_EXPR_MAX_CHARS}）＝書いていない。ホストの数が多い＝規則を分ける手当てが要る"
+  [[ "${ZONE_PLAN:-free}" != "free" || "$n" -le "$CUSTOM_RULES_MAX_FREE" ]] \
+    || die "カスタムルールが ${n} 本になる（Free プランは ${CUSTOM_RULES_MAX_FREE} 本まで）＝書いていない。status で規則を確かめる"
+  return 0
+}
+
+# ルールの一覧を読みやすく（ホストごとの節を 1 行ずつ）。status と plan が使う。
+show_rules() { # stdin=rules(JSON array)
+  jq -r '.[] | "  [\(.action)] \(.description // "(no desc)")"
+      + (if .ratelimit then "  \(.ratelimit.requests_per_period)req/\(.ratelimit.period)s" else "" end)
+      + ((.expression | gsub("\\) or \\(http\\.host eq \""; ")\n(http.host eq \"") | split("\n")) as $c
+         | (if ($c | length) > 1 then "  （節 \($c | length) つ・or でつなぐ）" else "" end)
+           + "\n" + ($c | map("      " + .) | join("\n")))' 2>/dev/null || echo "  （なし）"
+}
+
 cf_ok() { # stdin=response → success なら 0。失敗時はエラーを表示。
   local resp; resp="$(cat)"
   if [[ "$(printf '%s' "$resp" | jq -r '.success' 2>/dev/null)" == "true" ]]; then
@@ -185,6 +240,11 @@ get_rules() { # $1=phase
 }
 
 put_rules() { # $1=phase  $2=rules(JSON array)
+  if [[ "${DRY_RUN:-}" == "1" ]]; then   # plan＝書く内容を見せるだけ
+    echo "── plan：$1 に書く内容（書いていない）──"
+    printf '%s' "$2" | show_rules
+    return 0
+  fi
   local body; body="$(jq -n --argjson rules "$2" '{rules:$rules}')"
   cf PUT "/zones/${ZONE_ID}/rulesets/phases/$1/entrypoint" "$body" | cf_ok >/dev/null \
     || die "$1 の更新に失敗"
@@ -196,11 +256,9 @@ cmd_status() {
   log "zone=${ZONE_NAME} (${ZONE_ID}) plan=${ZONE_PLAN}"
   log "対象ホスト=${MCP_HOST}"
   echo "── WAF カスタムルール（http_request_firewall_custom）──"
-  get_rules http_request_firewall_custom \
-    | jq -r '.[] | "  [\(.action)] \(.description // "(no desc)")\n      \(.expression)"' 2>/dev/null || echo "  （なし）"
+  get_rules http_request_firewall_custom | show_rules
   echo "── レート制限（http_ratelimit）──"
-  get_rules http_ratelimit \
-    | jq -r '.[] | "  [\(.action)] \(.description // "(no desc)")  \(.ratelimit.requests_per_period)req/\(.ratelimit.period)s\n      \(.expression)"' 2>/dev/null || echo "  （なし）"
+  get_rules http_ratelimit | show_rules
   echo "── この端末のグローバルIP ──"
   echo "  $(curl -sS -m 10 https://api.ipify.org 2>/dev/null || echo '取得失敗')"
 }
@@ -245,8 +303,6 @@ cmd_apply() {
   local expr_path path_rule="なし"
   expr_path="$(path_rule_expr)"
   if [[ -n "$expr_path" ]]; then
-    add_rules="$(jq -n --argjson a "$add_rules" --arg expr "$expr_path" --arg tag "$TAG" \
-        '$a + [{action:"block", expression:$expr, description:($tag + "-secret-path"), enabled:true}]')"
     if [[ "$MCP_PATH" == "/mcp" ]]; then
       path_rule="/mcp 以外を遮断"
       log "パス: /mcp（秘密パスなしで公開する構成）＝エッジで /mcp 以外を遮断。入口の防御はログインとレート制限"
@@ -255,15 +311,19 @@ cmd_apply() {
       log "秘密パス: 設定あり（エッジで正しいパス以外を遮断・値は表示しない）"
     fi
   else
-    warn "パスの値が無い（SSM に未設定か取得に失敗）＝パスの規則を作らない（既存の規則は消える）。"
+    warn "パスの値が無い（SSM に未設定か取得に失敗）＝${MCP_HOST} のパスの節を作らない（既存の節は外れる）。"
     warn "  秘密パスを使うなら SSM に設定して再適用。秘密パスなしで公開するなら SSM に値として /mcp を入れて再適用。"
   fi
 
+  # IP 許可はサービス単位の 1 本を入れ替え、パスの規則は全サービスで 1 本にまとめる（path_rules_merged・B37）。
   rules_now="$(get_rules http_request_firewall_custom)"
   rules_new="$(jq -n --argjson now "$rules_now" --argjson add "$add_rules" --arg tag "$TAG" '
-      ($now | map(select((.description // "") | startswith($tag + "-") | not))) + $add')"
+      ($now | map(select((.description // "") != ($tag + "-ip-allowlist")))) + $add')"
+  rules_new="$(path_rules_merged "$rules_new" "$MCP_HOST" "$expr_path")" \
+    || die "パスの規則をまとめられない（既存の規則に節として読めない式がある）＝書いていない。status で確かめる"
+  check_custom_rules "$rules_new"
   put_rules http_request_firewall_custom "$rules_new"
-  if [[ "${IP_ALLOWLIST:-off}" == "off" ]]; then log "✅ WAF カスタムルールを適用（パスの規則＝${path_rule}・IP 許可は作らない）"; else log "✅ IP 許可リストを適用（パスの規則＝${path_rule}）"; fi
+  if [[ "${DRY_RUN:-}" == "1" ]]; then :; elif [[ "${IP_ALLOWLIST:-off}" == "off" ]]; then log "✅ WAF カスタムルールを適用（パスの規則＝${path_rule}・IP 許可は作らない）"; else log "✅ IP 許可リストを適用（パスの規則＝${path_rule}）"; fi
 
   # ② レート制限（anti-flood）＝1 本を作り直す。RL_HOSTS 未指定なら既存ルールのホストを引き継ぐ（置き換え事故の防止）
   local expr_rl rl_now rl_new hosts
@@ -278,21 +338,31 @@ cmd_apply() {
           ratelimit:{characteristics:["ip.src","cf.colo.id"], period:$period,
                      requests_per_period:$reqs, mitigation_timeout:$mt}}]')"
   put_rules http_ratelimit "$rl_new"
+  if [[ "${DRY_RUN:-}" == "1" ]]; then
+    echo ""
+    log "plan＝何も書いていない。この内容でよければ、同じ環境変数で apply（運営者がターミナルで）"
+    return 0
+  fi
   log "✅ レート制限を適用"
   echo ""
-  log "反映は即時。確認 → bash ${BASH_SOURCE[0]##*/} test"
+  log "反映は即時。確認 → bash ${BASH_SOURCE[0]##*/} status（パスの規則の節とレート制限のホスト）→ test"
 }
 
 cmd_remove() {
   zone_info
-  local p
-  for p in http_request_firewall_custom http_ratelimit; do
-    local now new
-    now="$(get_rules "$p")"
-    new="$(jq -n --argjson now "$now" --arg tag "$TAG" '$now | map(select((.description // "") | startswith($tag) | not))')"
-    put_rules "$p" "$new"
-    log "✅ ${p} から ${TAG}-* ルールを削除"
-  done
+  local now new
+  # カスタムルール＝このサービスの IP 許可の 1 本と、まとめた 1 本の中の MCP_HOST の節だけを外す（ほかのホストの節は残す）。
+  now="$(get_rules http_request_firewall_custom)"
+  new="$(jq -n --argjson now "$now" --arg tag "$TAG" '$now | map(select((.description // "") != ($tag + "-ip-allowlist")))')"
+  new="$(path_rules_merged "$new" "$MCP_HOST" "")" \
+    || die "パスの規則をまとめられない（既存の規則に節として読めない式がある）＝書いていない。status で確かめる"
+  check_custom_rules "$new"
+  put_rules http_request_firewall_custom "$new"
+  log "✅ http_request_firewall_custom から ${MCP_HOST} のパスの節と ${TAG}-ip-allowlist を削除"
+  now="$(get_rules http_ratelimit)"
+  new="$(jq -n --argjson now "$now" --arg tag "$TAG" '$now | map(select((.description // "") | startswith($tag) | not))')"
+  put_rules http_ratelimit "$new"
+  log "✅ http_ratelimit から ${TAG}-* ルールを削除"
   warn "MCP エンドポイントは再び無制限（authless）に戻った。"
 }
 
@@ -355,8 +425,9 @@ guard_consistency() {
 [[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
 case "${1:-}" in
   status) cmd_status ;;
+  plan)   guard_consistency; DRY_RUN=1 cmd_apply "${2:-connector}" ;;
   apply)  guard_consistency; cmd_apply "${2:-connector}" ;;
   remove) cmd_remove ;;
   test)   cmd_test ;;
-  *) die "使い方: cloudflare-guard.sh {status|apply [strict|connector]|remove|test}" ;;
+  *) die "使い方: cloudflare-guard.sh {status|plan [strict|connector]|apply [strict|connector]|remove|test}" ;;
 esac

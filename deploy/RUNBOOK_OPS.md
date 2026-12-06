@@ -210,7 +210,8 @@ curl -sI https://recommendations.<domain>/healthz | head -1   # staging は reco
 ```
 - cloudflared 再起動 → ダメなら Cloudflare 側（DNS・トンネル・WAF）を疑う。WAF ルールの現状＝`bash deploy/scripts/cloudflare-guard.sh status`。
 - ★ingress を変えた直後（サービスを足した・外した）に**そのホストだけ** 404 なら cloudflared の未再読込を疑う＝cloudflared は起動時にしか config.yml を読まない。自動適用は config が変わったときだけ再起動する（2026-09-22〜）が、bootstrap の手動再走行では再起動されない。
-- ★**ガードの `apply`・`remove` は運営者がターミナルで実行する**（共有の入口の規則を変える＝AI セッションには任せない。`status`・`test` は読み取りと探りの要求だけ＝セッションで流してよい）。`deploy/env/<env>.env` の値の行の書き換えも同じ扱い。WAF カスタムルールは Free プランで 5 本まで＝いまはサービスごとに 1 本（残タスク B37）。
+- ★**ガードの `apply`・`remove` は運営者がターミナルで実行する**（共有の入口の規則を変える＝AI セッションには任せない。`status`・`test` は読み取りと探りの要求だけ＝セッションで流してよい。`plan` は apply が書く内容を見せるだけ＝何も書かない）。`deploy/env/<env>.env` の値の行の書き換えも同じ扱い。
+- ★**パスの規則は全サービスで 1 本**（description `polyarchy-paths`・2026-12-06・残タスク B37）：WAF カスタムルールは Free プランで 5 本まで＝サービスごとに 1 本だと 6 つ目のサービスで書けない。式はホストごとの節を or でつないだもの＝`status` が節を 1 行ずつ出す。apply はサービス単位のまま（ほかのホストの節は Cloudflare にある式から引き継ぐ）。**apply の前に同じ環境変数で `plan`** を流し、節の数と、既存のホストの節が今と同じであることを見る。サービスごとに 1 本だった旧い規則（`polyarchy-<SERVICE>-secret-path`）が残る環境は、最初の apply が全部を 1 本へまとめる＝その後に全ホストで `test`。
 - ★WAF を再適用するとき：`ZONE_NAME`・`MCP_HOST`・`SERVICE`・`SSM_PATH_PARAM`（・prod は `AWS_PROFILE_CF`）を対象に合わせて上書きして apply（guard の既定値は staging 固定）。**IP_ALLOWLIST の既定は off**（2026-09-03 スクリプト側も off に変更＝IP 許可の復活事故は既定では起きない。on は明示時のみ・IP 方式は OAuth/コネクタと両立しない＝2026-08-27/28 実測）。秘密パスルールは /.well-known/・/cdn-cgi/・/healthz を除外済（PRM/認証ディスカバリの生命線）。
 
 ## 2. ユニット早見表（箱）
