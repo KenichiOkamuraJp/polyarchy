@@ -38,7 +38,7 @@ log = get_logger("polyarchy.intlstats.ops")
 # registered の type はここか freshness.EXCLUDED_TYPES（理由つきの除外）のどちらかに必ず載せる＝test_core が網羅を検査する。
 TYPE_TO_MODULE = {
     "imf_dm": "intl", "oecd_sdmx": "intl", "wb_api": "intl",
-    "bls_api": "bls", "eurostat_api": "eurostat",
+    "bls_api": "bls", "eurostat_api": "eurostat", "omb_hist_xlsx": "omb",
 }
 GATES = ("intlstats.eval.test_core", "intlstats.eval.mcp_smoke", "intlstats.eval.exact_match", "intlstats.eval.find_quality")
 

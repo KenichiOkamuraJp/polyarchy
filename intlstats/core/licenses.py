@@ -23,6 +23,9 @@ LICENSES = {
     "eurostat": {"grade": "◎", "terms": "Eurostat Copyright notice and free re-use of data",
                  "url": "https://ec.europa.eu/eurostat/help/copyright-notice",
                  "note": "統計データは出典明示で商用・非商用とも再利用可（許諾手続き不要）。★商用可は EU 加盟国・EFTA 加盟国・EU 加盟候補国のデータに限る（米国・日本・中国など域外国のデータと、Eurostat 以外が出所と明示されたデータは商用不可）＝本 DB の収録は EU 加盟国のみ。加工した場合はその旨と Eurostat が責任を負わない旨を明示。引用＝Source: データセットの DOI（加工版は datacode のリンク）とアクセス日"},
+    "omb": {"grade": "◎", "terms": "The White House Copyright Policy（米連邦政府の著作物＝著作権の保護の対象外）",
+            "url": "https://www.whitehouse.gov/copyright/",
+            "note": "「Pursuant to federal law, government-produced materials appearing on this site are not copyright protected.」＝商用・再配布可。出典は Office of Management and Budget（Historical Tables・予算教書の版を添える）。サイト上の第三者のコンテンツは別（CC BY 3.0）＝本 DB が持つのは OMB が作成した歴史表の値だけ"},
 }
 
 

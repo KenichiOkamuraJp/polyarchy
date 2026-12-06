@@ -63,7 +63,15 @@
    "ISIC _T。JSNA 付表 2 との対応＝identity。OECD STAN（Structural Analysis Database・ISIC Rev.4・2025 年版）。各国の国民経済計算（日本＝JSNA 付表 2）に OECD が SUT・SBS 等で推計を足して埋めた表＝status が『E=推計値』のセルは OECD 推計（accessor.EST_METHOD に推計法）。自国通貨（百万）・雇用は千人（persons）。分類の対応（ISIC ↔ JSNA）と分析の定石は list_datasets の stan の analysis_notes。 国際比較用（定義・集計方法は各機関のもの）。日本の国内分析は総務省・内閣府等の国内統計系列を使い、本系列と混ぜない（同じ指標名でも一致しないことがある）。",
    "ISIC _T。JSNA 付表 2 との対応＝identity。OECD STAN（Structural Analysis Database・ISIC Rev.4・2025 年版）。各国の国民経済計算（日本＝JSNA 付表 2）に OECD が SUT・SBS 等で推計を足して埋めた表＝status が『E=推計値』のセルは OECD 推計（accessor.EST_METHOD に推計法）。自国通貨（百万）・雇用は千人（persons）。分類の対応（ISIC ↔ JSNA）と分析の定石は list_datasets の stan の analysis_notes。 国際比較用（定義・集計方法は各機関のもの）。日本の国内分析は総務省・内閣府等の国内統計系列を使い、本系列と混ぜない（同じ指標名でも一致しないことがある）。業種別（経済活動別）雇用の国際比較。",
    "国際比較用（定義・集計方法は各機関のもの）。日本の国内分析は総務省・内閣府等の国内統計系列を使い、本系列と混ぜない（同じ指標名でも一致しないことがある）。",
-   "GDP 換算行列（3換算×2価格×総額/一人当たり）の1枡。**換算と価格を混ぜて比較しない**：水準の国際比較は PPP、時系列の伸びは実質（不変価格）、両方要るなら gdp_ppp_real／gdp_pc_ppp_real。名目米ドルは為替変動を、当年価格 PPP はインフレをそのまま拾う。自国通貨建ては国をまたいで比較できない（単位が国ごとに異なる＝JPY/USD/EUR…）。不変価格の基準年は世銀の版に依存（米ドル=2015年・PPP=2021年・自国通貨は国ごとで API は明示しない）。 国際比較用（定義・集計方法は各機関のもの）。日本の国内分析は総務省・内閣府等の国内統計系列を使い、本系列と混ぜない（同じ指標名でも一致しないことがある）。"
+   "GDP 換算行列（3換算×2価格×総額/一人当たり）の1枡。**換算と価格を混ぜて比較しない**：水準の国際比較は PPP、時系列の伸びは実質（不変価格）、両方要るなら gdp_ppp_real／gdp_pc_ppp_real。名目米ドルは為替変動を、当年価格 PPP はインフレをそのまま拾う。自国通貨建ては国をまたいで比較できない（単位が国ごとに異なる＝JPY/USD/EUR…）。不変価格の基準年は世銀の版に依存（米ドル=2015年・PPP=2021年・自国通貨は国ごとで API は明示しない）。 国際比較用（定義・集計方法は各機関のもの）。日本の国内分析は総務省・内閣府等の国内統計系列を使い、本系列と混ぜない（同じ指標名でも一致しないことがある）。",
+   "単位は国ごとの自国通貨の百万（値ごとの通貨コードは出典の accessor.CURRENCY）＝国をまたいで比べるなら PPP の系列 oecd.gbard.space_usd_ppp_current.a.cty。 OBS_VALUE の全桁を保持。国際比較用（定義・集計方法は各機関のもの）。日本の国内分析は総務省・内閣府等の国内統計系列を使い、本系列と混ぜない（同じ指標名でも一致しないことがある）。各国の政府の宇宙予算（研究開発の分）の国際比較。",
+   "PPP 換算は OECD が公表した値（本サービスは換算しない）。自国通貨の値は oecd.gbard.space_lcu_current.a.cty。 OBS_VALUE の全桁を保持。国際比較用（定義・集計方法は各機関のもの）。日本の国内分析は総務省・内閣府等の国内統計系列を使い、本系列と混ぜない（同じ指標名でも一致しないことがある）。各国の政府の宇宙予算（研究開発の分）の国際比較。",
+   "分母は民生の GBARD（防衛を除く）＝GBARD 全体を分母にした Eurostat の割合 eurostat.gbard_eu.space_pc_gbard.a.cty とは一致しない。OBS_VALUE の全桁を保持。国際比較用（定義・集計方法は各機関のもの）。日本の国内分析は総務省・内閣府等の国内統計系列を使い、本系列と混ぜない（同じ指標名でも一致しないことがある）。",
+   "Eurostat が公表した対 GDP 比（本サービスは GDP 比を計算しない）。 小数 2 桁の表記のまま（末尾の 0 を落とさない）。国際比較用（定義・集計方法は各機関のもの）。日本の国内分析は総務省・内閣府等の国内統計系列を使い、本系列と混ぜない（同じ指標名でも一致しないことがある）。",
+   "分母は GBARD 全体（防衛を含む）＝民生の GBARD を分母にした OECD の割合 oecd.msti.civil_space_share_civil_gbard.a.cty とは一致しない。 小数 2 桁の表記のまま（末尾の 0 を落とさない）。国際比較用（定義・集計方法は各機関のもの）。日本の国内分析は総務省・内閣府等の国内統計系列を使い、本系列と混ぜない（同じ指標名でも一致しないことがある）。",
+   "支出（その年度に実際に支払われた額）。予算権限は omb.us_budget.space_flight_budget_authority.fy.cty＝別の数字。 米国の会計年度（1977 年度から前年 10 月〜当年 9 月＝FY2024 は 2023-10〜2024-09。1976 年度までは前年 7 月〜当年 6 月）。実績の年度だけ収録（見込み〔estimate〕の年度と 1976 年の移行四半期〔TQ〕は収録しない）。region=USA。米国の連邦政府の宇宙予算。",
+   "予算権限（その年度に新たに債務を負ってよい額）。支出は omb.us_budget.space_flight_outlays.fy.cty＝別の数字。 米国の会計年度（1977 年度から前年 10 月〜当年 9 月＝FY2024 は 2023-10〜2024-09。1976 年度までは前年 7 月〜当年 6 月）。実績の年度だけ収録（見込み〔estimate〕の年度と 1976 年の移行四半期〔TQ〕は収録しない）。region=USA。米国の連邦政府の宇宙予算。",
+   "機関別の予算権限＝機能別の小機能 252（omb.us_budget.space_flight_budget_authority.fy.cty）とは切り口が違い、値は一致しない。 米国の会計年度（1977 年度から前年 10 月〜当年 9 月＝FY2024 は 2023-10〜2024-09。1976 年度までは前年 7 月〜当年 6 月）。実績の年度だけ収録（見込み〔estimate〕の年度と 1976 年の移行四半期〔TQ〕は収録しない）。region=USA。"
   ],
   "license": [
    {
@@ -95,6 +103,12 @@
     "terms": "World Bank Data Catalog Public Licenses（CC BY 4.0）",
     "url": "https://datacatalog.worldbank.org/public-licenses",
     "note": "データセットは CC BY 4.0＝商用・再配布可・出典明示。worldbank.org 本体の非商用規約とは別"
+   },
+   {
+    "grade": "◎",
+    "terms": "The White House Copyright Policy（米連邦政府の著作物＝著作権の保護の対象外）",
+    "url": "https://www.whitehouse.gov/copyright/",
+    "note": "「Pursuant to federal law, government-produced materials appearing on this site are not copyright protected.」＝商用・再配布可。出典は Office of Management and Budget（Historical Tables・予算教書の版を添える）。サイト上の第三者のコンテンツは別（CC BY 3.0）＝本 DB が持つのは OMB が作成した歴史表の値だけ"
    }
   ],
   "citation_template": [
@@ -102,14 +116,25 @@
    "米国労働統計局（BLS）Public Data API（CUSR0000SA0・米国 消費者物価指数（CPI-U・全品目・季節調整済）／{period}）取得 {retrieved_at}",
    "米国労働統計局（BLS）Public Data API（LNS14000000・米国 失業率（季節調整済）／{period}）取得 {retrieved_at}",
    "Eurostat（prc_hicp_manr・HICP 総合 前年同月比・国別／{period}）取得 {retrieved_at}",
-   "Eurostat（une_rt_m・失業率（季節調整済・15〜74歳）・国別／{period}）取得 {retrieved_at}"
+   "Eurostat（une_rt_m・失業率（季節調整済・15〜74歳）・国別／{period}）取得 {retrieved_at}",
+   "Eurostat（gba_nabsfin07・GBARD 宇宙の探査と利用 対GDP比・国別／{period}）取得 {retrieved_at}",
+   "Eurostat（gba_nabsfin07・GBARD 宇宙の探査と利用 GBARD 全体に占める割合・国別／{period}）取得 {retrieved_at}",
+   "米国行政管理予算局（OMB）Historical Tables Table 3.2（小機能 252 宇宙飛行・研究・支援活動の支出（Outlays）／{period}）取得 {retrieved_at}",
+   "米国行政管理予算局（OMB）Historical Tables Table 5.1（小機能 252 宇宙飛行・研究・支援活動の予算権限（Budget authority）／{period}）取得 {retrieved_at}",
+   "米国行政管理予算局（OMB）Historical Tables Table 5.2（NASA（航空宇宙局）の予算権限（Budget authority・機関別）／{period}）取得 {retrieved_at}"
   ],
   "table_title": [
    "BLS timeseries",
    "HICP 総合 前年同月比",
    "失業率（季節調整済・15〜74歳）",
    "SDBS Business statistics by size class and economic activity",
-   "STAN industrial analysis (ISIC Rev.4)"
+   "STAN industrial analysis (ISIC Rev.4)",
+   "GBARD by socio-economic objective (NABS 2007): Exploration and exploitation of space",
+   "Civil GBARD for Space programmes as a percentage of civil GBARD",
+   "GBARD by socioeconomic objectives (NABS 2007): Exploration and exploitation of space",
+   "Outlays by Function and Subfunction",
+   "Budget Authority by Function and Subfunction",
+   "Budget Authority by Agency"
   ],
   "stat_name": [
    "BLS Public Data API",
@@ -121,7 +146,11 @@
    "Average annual wages",
    "Structural business statistics by size class and economic activity (ISIC Rev. 4)",
    "STAN Database for Structural Analysis, 2025 edition",
-   "World Development Indicators"
+   "World Development Indicators",
+   "Government budget allocations for R&D (GBARD)",
+   "Main Science and Technology Indicators (MSTI)",
+   "Eurostat gba_nabsfin07",
+   "Budget of the United States Government, Historical Tables"
   ],
   "source_url": [
    "https://www.bls.gov/data/",
@@ -154,7 +183,9 @@
    "https://data.worldbank.org/indicator/NY.GDP.PCAP.PP.CD",
    "https://data.worldbank.org/indicator/NY.GDP.PCAP.PP.KD",
    "https://data.worldbank.org/indicator/NY.GDP.PCAP.CN",
-   "https://data.worldbank.org/indicator/NY.GDP.PCAP.KN"
+   "https://data.worldbank.org/indicator/NY.GDP.PCAP.KN",
+   "https://ec.europa.eu/eurostat/databrowser/product/view/gba_nabsfin07",
+   "https://www.whitehouse.gov/omb/information-resources/budget/historical-tables/"
   ]
  }
 }

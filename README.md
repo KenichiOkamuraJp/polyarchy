@@ -56,7 +56,7 @@ polyarchy/
 │   ├── eval/             評価セット運用・回帰ゲート・スモークテスト
 │   └── data/             PDF・catalog・eval・捕捉ログ（大物は S3 管理・git 外）
 ├── stats/                統計参照DB — 主張↔事実の突き合わせ。ベクトルではなく発見層（目録・系列検索）＋厳密参照層（値の完全一致）。core/ingest/serving/eval/ops/docs（仕組みは polyarchy_values・ここは語彙と取得元に固有の規則）
-├── intlstats/            海外統計DB（国際機関・外国政府の統計の値の厳密参照。2026-12-05 配線・opt-in＝ENABLE_INTLSTATS_APP。国際機関と米国・EU の統計機関の系列＝統計参照DB から移した〔箱への配布の進捗は残タスク〕。仕組みは polyarchy_values・ここは語彙と国コードの規則・取得元ごとの取込。core/ingest/ops/serving/eval/docs）
+├── intlstats/            海外統計DB（国際機関・外国政府の統計の値の厳密参照。2026-12-05 配線・opt-in＝ENABLE_INTLSTATS_APP。国際機関と米国・EU の統計機関の系列＝統計参照DB から移した〔箱への配布の進捗は残タスク〕＋宇宙の予算の国際比較の系列〔2026-12-06〕。仕組みは polyarchy_values・ここは語彙と国コードの規則・取得元ごとの取込。core/ingest/ops/serving/eval/docs）
 ├── deliberations/        審議会議事録DB（2026-10-04 配線・opt-in＝ENABLE_DELIBERATIONS_APP。docs/＝再配布条件・収録範囲。原文・中間物・索引は data/＝git 外）
 ├── deploy/               AWS 構成（Terraform / bootstrap / systemd / Cloudflare / 運用手順）— 全サービス共通
 ├── ops/usage/            週次利用レポートの集計の出力先（weekly.jsonl＝数字のみ。実利用の数字なので git 外。生成は `python -m polyarchy_common.usage_report`）
@@ -172,9 +172,9 @@ Chroma 経路はバッチ2 段4〔2026-08-28〕で全廃＝v5 データは S3 `d
 | ゲート | 基準 |
 |---|---|
 | `python -m intlstats.eval.mcp_smoke` | MCP 疎通・ツールの顔ぶれ・`region` が必須（省いた呼び出しを受け付けない）・fail-closed・stdout クリーン・代表の系列の値が値ストアと同じ文字列で出典つきで返る・持っていない国と 2 文字の国コードに値を返さない・部門の絞り込み（登録簿か代表の系列の値が空なら FAIL） |
-| `INTLSTATS_TEST_STRICT=1 python -m intlstats.eval.test_core` | 語彙と国コードの検証・登録簿の組の照合・「探す・引く」と理由コード（近い国・近い期を返さない）・目録・一覧・検索・ヘルスチェックが値を抱え込まない・登録簿が定義から作り直したものと同じ・統計参照DB を読み込まない・系列の宣言（数の下限・部門・再配布条件・期の定義・国内の系列に触れる文）・取得元の型の配線の網羅・評価問の数の下限・**サービスをまたぐ検査**（OECD の産業別統計の日本の値＝統計参照DB の国民経済計算の値。統計参照DB の値のファイルをデータとして読む）（ネットワーク不要）。値のファイルに依存する検査は STRICT でスキップ 0（release.sh はこの形で呼ぶ＝統計参照DB の値も手元に要る） |
-| `python -m intlstats.eval.exact_match` | **原典完全一致**＝正例 44 問が全問一致・負例 10 問が全問 fail-closed（2026-12-05・統計参照DB から移した問。評価セットが空なら FAIL） |
-| `python -m intlstats.eval.find_quality` | 発見層の到達率＝28 問（status=pass の問が落ちたら FAIL・2026-12-05） |
+| `INTLSTATS_TEST_STRICT=1 python -m intlstats.eval.test_core` | 語彙と国コードの検証・登録簿の組の照合・「探す・引く」と理由コード（近い国・近い期を返さない）・目録・一覧・検索・ヘルスチェックが値を抱え込まない・登録簿が定義から作り直したものと同じ・統計参照DB を読み込まない・系列の宣言（数の下限・部門・再配布条件・期の定義・国内の系列に触れる文）・取得元の型の配線の網羅・評価問の数の下限・取込の読み方（値を数として読み直さない・状態の印・決まらなければ止まる＝通信なし）・宇宙の予算の実データ（どの国にも値・末尾の 0・見込みの年度を採らない）・**サービスをまたぐ検査**（OECD の産業別統計の日本の値＝統計参照DB の国民経済計算の値。統計参照DB の値のファイルをデータとして読む）（ネットワーク不要）。値のファイルに依存する検査は STRICT でスキップ 0（release.sh はこの形で呼ぶ＝統計参照DB の値も手元に要る） |
+| `python -m intlstats.eval.exact_match` | **原典完全一致**＝正例・負例とも全問 PASS（2026-12-06 時点 正例 61／負例 18＝統計参照DB から移した問に、宇宙の予算の便の問を足した。評価セットが空なら FAIL。下限は test_core が固定） |
+| `python -m intlstats.eval.find_quality` | 発見層の到達率＝全問 PASS（2026-12-06 時点 34 問・status=pass の問が落ちたら FAIL。下限は test_core が固定） |
 
 箱で無効の間も、開発側では 4 本とも回す（値のファイルが手元に要る）。データを更新したときは `intlstats.ops.refresh` が同じ 4 本を回す。
 

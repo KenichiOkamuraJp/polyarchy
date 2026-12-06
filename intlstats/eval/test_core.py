@@ -16,8 +16,13 @@
 10. 実データ（値ストアがあるとき）：目録・一覧・検索・ヘルスチェックは値を抱えない・目録の収録期間は全部を読んだ範囲と同じ
 11. **サービスをまたぐ検査**：OECD STAN の日本の付加価値（対応が「一致」と宣言した活動）＝統計参照DB の国民経済計算
     （経済活動別）の値。統計参照DB の**値のファイルをデータとして読む**（ソースは読まない・import しない）
+12. 取込の読み方（通信しない・検査の中だけの小さな入力）：Eurostat は値を原文の文字列のまま読む（`4.10` を `4.1` にしない）・
+    状態の印を残す／OECD は指定した欄の印を全部残す（指定の無い系列は前と同じ）／米国 OMB の Excel は、版・行・見出しが
+    1 つに決まらなければ止まる・見込みの列を採らない・整数でない値を丸めない
+13. 実データ（宇宙の予算）：国の一覧のどの国にも値がある・状態の印と通貨コードが残っている・末尾の 0 が落ちていない・
+    見込みの年度が入っていない
 
-値ストアや統計参照DB の値のファイルが手元に無いと 10・11 は飛ばす（SKIP）。`INTLSTATS_TEST_STRICT=1`（release.sh が付ける）では
+値ストアや統計参照DB の値のファイルが手元に無いと 10・11・13 は飛ばす（SKIP）。`INTLSTATS_TEST_STRICT=1`（release.sh が付ける）では
 **飛ばした検査が 1 つでもあれば FAIL**（データの復元漏れ・代表系列の改名で検査が黙って外れない）。
 
 実行（リポジトリ root）：  python -m intlstats.eval.test_core
@@ -40,8 +45,9 @@ from intlstats.core.values import ValueStore
 
 # 統計参照DB の値のファイルの置き場（データとして読むだけ＝ソースは読まない。手元に無ければ、またぐ検査は飛ばす）
 STATS_VALUES_DIR = ROOT_DIR / "stats" / "data" / "values"
-MIN_SERIES = 250                                   # 収録の下限（2026-12-05 の移設で 259＝大量の欠落を検知する）
-MIN_EVAL = {"exact_match.jsonl": 40, "fail_closed.jsonl": 10, "find_quality.jsonl": 25}   # 評価問の下限（問を黙って減らさない）
+MIN_SERIES = 260                                   # 収録の下限（2026-12-06 に宇宙の予算の 8 系列を足して 267＝大量の欠落を検知する）
+MIN_EVAL = {"exact_match.jsonl": 55, "fail_closed.jsonl": 15, "find_quality.jsonl": 30}   # 評価問の下限（問を黙って減らさない）
+SPACE_DATASETS = ("gbard", "msti", "gbard_eu", "us_budget")   # 宇宙の予算（2026-12-06・B56 段 3）
 PROBE_SERIES = "imf.weo.gdp_real_growth.a.cty"     # 値ストアがあるかを見る代表の系列（/healthz と同じ）
 
 
@@ -223,7 +229,7 @@ def test_does_not_read_stats() -> None:
 
 def test_series_declarations() -> None:
     from intlstats.core import period_basis
-    from intlstats.core.dataset_notes import SDBS_ANALYSIS_NOTES, STAN_ANALYSIS_NOTES
+    from intlstats.core.dataset_notes import ANALYSIS_NOTES
     from intlstats.core.dim_vocab import dim_label, dim_order
     from intlstats.core.registry import SECTORS
     from intlstats.ingest import seed_registry
@@ -252,7 +258,8 @@ def test_series_declarations() -> None:
     # 国内の系列（統計参照DB の系列 ID）に触れる文には「統計参照DB」を添える（このサービスで引けると読ませない）
     domestic = re.compile(r"(?<![a-z0-9_.])(?:mof|cao|boj|soumu|mhlw|meti|ipss|mlit|keidanren)\.[a-z0-9_]+")
     texts = {s.series_id: s.notes for s in ss}
-    texts.update({f"dataset_notes.{k}.{kk}": str(v) for k, d in (("sdbs", SDBS_ANALYSIS_NOTES), ("stan", STAN_ANALYSIS_NOTES)) for kk, v in d.items()})
+    texts.update({f"dataset_notes.{k}.{kk}": str(v) for k, d in ANALYSIS_NOTES.items() for kk, v in d.items()})
+    assert set(ANALYSIS_NOTES) <= {s.dataset for s in ss}, "説明だけあって系列の無い dataset がある"
     bare = [k for k, t in texts.items() for m in domestic.finditer(t) if "統計参照DB" not in t[max(0, m.start() - 12):m.start()]]
     assert not bare, f"国内の系列に触れているのに「統計参照DB」が添えていない {bare[:3]}"
     # 季節調整：表題・取得元の指定と欄が食い違わない（欄は検索結果にそのまま出る＝「季節調整済」の系列が false と返っていた・2026-12-06）
@@ -341,6 +348,127 @@ def test_stan_japan_matches_domestic_sna() -> None:
     assert n >= 10 and not bad, f"STAN の日本の 2024 年の値が国内の国民経済計算と合わない（突き合わせ {n} 活動・不一致 {bad}）"
 
 
+def _raises(fn, exc) -> bool:
+    try:
+        fn()
+    except exc:
+        return True
+    return False
+
+
+def _xlsx(rows: list[list]) -> bytes:
+    """検査用の小さな xlsx（文字は共有文字列・数は書かれた文字のまま）。rows＝行の一覧・各セルは str（文字）か ("n", "24070.0")（数）。"""
+    import io
+    import zipfile
+    from xml.sax.saxutils import escape
+    shared: list[str] = []
+    body = []
+    for i, row in enumerate(rows, 1):
+        cells = []
+        for j, v in enumerate(row):
+            ref = f"{chr(65 + j)}{i}"
+            if isinstance(v, tuple):
+                cells.append(f'<c r="{ref}" t="n"><v>{v[1]}</v></c>')
+            elif v != "":
+                shared.append(v)
+                cells.append(f'<c r="{ref}" t="s"><v>{len(shared) - 1}</v></c>')
+        body.append(f'<row r="{i}">{"".join(cells)}</row>')
+    ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("xl/workbook.xml", f'<workbook {ns} xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                                      '<sheets><sheet name="Table" r:id="rId1" sheetId="1"/></sheets></workbook>')
+        z.writestr("xl/_rels/workbook.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                                                 '<Relationship Id="rId1" Target="worksheets/sheet1.xml" Type="t"/></Relationships>')
+        z.writestr("xl/sharedStrings.xml", f'<sst {ns}>{"".join(f"<si><t>{escape(x)}</t></si>" for x in shared)}</sst>')
+        z.writestr("xl/worksheets/sheet1.xml", f'<worksheet {ns}><sheetData>{"".join(body)}</sheetData></worksheet>')
+    return buf.getvalue()
+
+
+def test_ingest_readers() -> None:
+    """取込の読み方（通信しない）。値を作り変えない・決まらなければ止まる、を小さな入力で固定する。"""
+    from intlstats.ingest import eurostat, intl, omb
+    # Eurostat：数として読まない（末尾の 0）・状態の印・国と期の線形の番号
+    doc = eurostat.loads('{"id":["unit","geo","time"],"size":[1,2,2],"value":{"0":4.10,"1":3.83,"3":0.00},"status":{"1":"p","3":"bd"},'
+                         '"dimension":{"geo":{"category":{"index":{"DE":0,"FR":1}}},"time":{"category":{"index":{"2024":0,"2025":1}}}}}')
+    assert eurostat.unpack(doc) == [("DE", "2024", "4.10", ""), ("DE", "2025", "3.83", "p"), ("FR", "2025", "0.00", "bd")], eurostat.unpack(doc)
+    assert eurostat.flag_text("bd") == "b=系列断層／d=定義が異なる" and eurostat.flag_text("") == "" and eurostat.flag_text("?") == "?"
+    assert _raises(lambda: eurostat.unpack({**doc, "id": ["unit", "geo", "time"], "size": ["2", "2", "2"]}), eurostat.EurostatError)
+    assert eurostat.ISO2TO3["EL"] == "GRC" and len(eurostat.ISO2TO3) == 27 and "UK" not in eurostat.ISO2TO3 and "JP" not in eurostat.ISO2TO3
+    # Eurostat の系列の国の一覧は EU 加盟国の中だけ（域外の国のデータは商用の再利用が認められていない＝docs/再配布条件.md）
+    outside = [(s.series_id, r) for s in default_registry().series.values() if s.org == "eurostat"
+               for r in s.region_codes if r not in set(eurostat.ISO2TO3.values())]
+    assert not outside, f"Eurostat の系列に EU 加盟国でない国がある {outside[:5]}"
+    # OECD：指定した欄の印を全部残す・指定が無ければ最初の欄だけ（既存の系列の値を変えない）・filter と国で選ぶ
+    rows = [{"REF_AREA": "JPN", "U": "XDC", "TIME_PERIOD": "2023", "OBS_VALUE": "475625.41", "OBS_STATUS": "B", "OBS_STATUS_2": "D", "AUX_OBS_STATUS": ""},
+            {"REF_AREA": "JPN", "U": "USD_PPP", "TIME_PERIOD": "2023", "OBS_VALUE": "5068.9", "OBS_STATUS": "D", "OBS_STATUS_2": "", "AUX_OBS_STATUS": ""},
+            {"REF_AREA": "DEU", "U": "XDC", "TIME_PERIOD": "2010", "OBS_VALUE": "1000", "OBS_STATUS": "", "OBS_STATUS_2": "", "AUX_OBS_STATUS": "S2"},
+            {"REF_AREA": "CAN", "U": "XDC", "TIME_PERIOD": "1981", "OBS_VALUE": "", "OBS_STATUS": "K", "OBS_STATUS_2": "", "AUX_OBS_STATUS": ""},
+            {"REF_AREA": "TWN", "U": "XDC", "TIME_PERIOD": "2023", "OBS_VALUE": "1", "OBS_STATUS": "", "OBS_STATUS_2": "", "AUX_OBS_STATUS": ""}]
+    base = dict(_BASE, region_codes=("JPN", "DEU", "CAN"))
+    plain = Series(series_id="oecd.tst.a.a.cty", title="t", measure="a", **{**base, "accessor": {"type": "oecd_sdmx", "filter": {"U": "XDC"}}})
+    full = dataclasses.replace(plain, accessor={**plain.accessor, "flag_columns": ["OBS_STATUS", "OBS_STATUS_2", "AUX_OBS_STATUS"]})
+    assert [(r["REF_AREA"], st) for r, st in intl.oecd_select(plain, rows)] == [("JPN", "B=系列断層"), ("DEU", "")]
+    assert [(r["REF_AREA"], st) for r, st in intl.oecd_select(full, rows)] == [
+        ("JPN", "B=系列断層／D=定義が異なる"), ("DEU", "S2=内訳が未改定で、改定後の合計と合わない")]
+    # 米国 OMB：一覧のページから版を 1 つに決める・表を行の名前と見出しで読む
+    link = '<a href="https://example.gov/wp-content/uploads/2026/04/{}">Table 3.2</a>'
+    assert omb.find_file(link.format("hist03z2_fy2027.xlsx") + link.format("hist05z1_fy2027.xlsx"), "3.2") == (
+        "https://example.gov/wp-content/uploads/2026/04/hist03z2_fy2027.xlsx", "FY 2027 Budget")
+    assert _raises(lambda: omb.find_file(link.format("hist05z1_fy2027.xlsx"), "3.2"), omb.OmbError)                       # 無い
+    assert _raises(lambda: omb.find_file(link.format("hist03z2_fy2027.xlsx") + link.format("hist03z2_fy2028.xlsx"), "3.2"), omb.OmbError)   # 版が 2 つ
+    assert omb.integer_text("24070.0", "t") == "24070" and omb.integer_text("-5.0", "t") == "-5" and omb.integer_text("0", "t") == "0"
+    assert omb.integer_text("N/A", "t") is None and omb.integer_text("..........", "t") is None and omb.integer_text("", "t") is None
+    assert _raises(lambda: omb.integer_text("12.5", "t"), omb.OmbError) and _raises(lambda: omb.integer_text("abc", "t"), omb.OmbError)
+    table = [["Table 3.2"], ["Function", "1976", "TQ", "1977", "2025", "2026 estimate"],
+             ["252 Space", ("n", "3227.0"), ("n", "850.0"), ("n", "3498.0"), ("n", "23604.0"), ("n", "23739.0")],
+             ["253 Other", ("n", "1.0"), ("n", "2.0"), "N/A", ("n", "4.0"), ("n", "5.0")]]
+    sheet, cells = omb.read_sheet(_xlsx(table))
+    assert sheet == "Table" and cells[3]["B"] == "3227.0", cells                                                      # 数は書かれた文字のまま読む
+    kw = dict(header="Function", where="t")
+    assert omb.extract(cells, row_label="252 Space", **kw) == [("FY1976", "3227", "B3"), ("FY1977", "3498", "D3"), ("FY2025", "23604", "E3")]
+    assert omb.extract(cells, row_label="253 Other", **kw) == [("FY1976", "1", "B4"), ("FY2025", "4", "E4")]          # N/A は値を作らない
+    assert _raises(lambda: omb.extract(cells, row_label="254 None", **kw), omb.OmbError)                              # 行が無い
+    assert _raises(lambda: omb.extract({**cells, 5: cells[3]}, row_label="252 Space", **kw), omb.OmbError)            # 行が 2 つ
+    assert _raises(lambda: omb.extract({**cells, 2: {**cells[2], "F": "2026 request"}}, row_label="252 Space", **kw), omb.OmbError)   # 知らない見出し
+    assert _raises(lambda: omb.extract({**cells, 3: {**cells[3], "E": "23604.5"}}, row_label="252 Space", **kw), omb.OmbError)       # 整数でない
+
+
+def test_space_budget_data() -> None:
+    """宇宙の予算の実データ：国の一覧のどの国にも値がある（取得元に実在する国だけを並べる）・印と通貨コード・末尾の 0・見込みを採らない。"""
+    reg, store = default_registry(), ValueStore()
+    ss = [s for s in reg.series.values() if s.dataset in SPACE_DATASETS]
+    assert len(ss) == 8 and {s.dataset for s in ss} == set(SPACE_DATASETS), [s.series_id for s in ss]
+    need(store, "oecd.gbard.space_lcu_current.a.cty")
+    empty = [(s.series_id, r) for s in ss for r in s.region_codes if store.period_bounds(s.series_id, r) is None]
+    assert not empty, f"国の一覧にあるのに値が無い {empty[:5]}"
+    # 国によって年の範囲が違う＝1 つの国の範囲で全体を語れない（日本の最終年 ≠ 全体の最終年・ロシアは途中で止まっている）
+    gb = "oecd.gbard.space_lcu_current.a.cty"
+    assert store.period_bounds(gb, "RUS")[1] < store.period_bounds(gb, "JPN")[1] <= store.last_period(gb)
+    v = store.lookup(gb, "2023", "JPN")
+    assert v and "D=定義が異なる" in v.status and v.accessor["CURRENCY"] == "JPY", v
+    assert store.lookup(gb, "2023", "FRA").accessor["CURRENCY"] == "EUR"
+    flags = {store.lookup(gb, p, "JPN").status for p in store.periods(gb, "JPN")}
+    assert any("／" in f for f in flags), "日本の値に、複数の欄の印が 1 つも残っていない（2 つ目以降の欄を読んでいない）"
+    eu = "eurostat.gbard_eu.space_pc_gbard.a.cty"
+    vals = [store.lookup(eu, p, r) for r in reg.series[eu].region_codes for p in store.periods(eu, r)]
+    assert all(re.fullmatch(r"-?\d+\.\d{2}", x.value) for x in vals), "Eurostat の割合が小数 2 桁の表記でない（末尾の 0 が落ちている）"
+    assert any(x.status for x in vals) and any(x.value.endswith("0") for x in vals)
+    for s in ss:
+        if s.dataset != "us_budget":
+            continue
+        ps = store.periods(s.series_id, "USA")
+        xs = [store.lookup(s.series_id, p, "USA") for p in ps]
+        assert all(re.fullmatch(r"FY\d{4}", p) for p in ps) and all(re.fullmatch(r"-?\d+", x.value) for x in xs), s.series_id
+        edition = {x.vintage for x in xs}
+        assert len(edition) == 1 and re.fullmatch(r"FY \d{4} Budget", next(iter(edition))), edition
+        fy = int(next(iter(edition))[3:7])           # 版の年度（FY 2027 Budget）＝実績はその 2 年前まで（その先は見込み）
+        assert int(ps[-1][2:]) <= fy - 2, f"{s.series_id}: 見込みの年度が入っている（最終 {ps[-1]}・版 {fy}）"
+    une = "eurostat.eu.unemployment_rate.m.cty"
+    assert any(store.lookup(une, p, r).status for r in reg.series[une].region_codes for p in store.periods(une, r)), \
+        "Eurostat の失業率に状態の印が残っていない"
+
+
 TESTS = (
     ("語彙の宣言（コーパス ID・国の粒度・国コードの形・国の一覧は必須）", test_vocabulary),
     ("登録簿を組で書いて読む・片方だけ変えると読まない・違反は書かない", test_registry_roundtrip),
@@ -353,6 +481,8 @@ TESTS = (
     ("評価セット（問の数の下限・正例は国を書く・標的が登録簿にある）", test_eval_sets),
     ("実データ：目録・一覧・検索・ヘルスチェックは値を抱えない・収録期間は全部を読んだ範囲と同じ", test_real_store_holds_no_values),
     ("サービスをまたぐ検査：STAN の日本の値＝統計参照DB の国民経済計算（値のファイルを読む）", test_stan_japan_matches_domestic_sna),
+    ("取込の読み方（Eurostat は原文の文字列と印・OECD は指定した欄の印・OMB は決まらなければ止まる）", test_ingest_readers),
+    ("実データ：宇宙の予算（どの国にも値・印と通貨コード・末尾の 0・見込みを採らない）", test_space_budget_data),
 )
 
 

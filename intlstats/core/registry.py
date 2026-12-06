@@ -35,11 +35,11 @@ REGION_LEVELS = ("cty",)               # 国の粒度だけ
 ORG_NAMES = {
     "imf": "IMF", "oecd": "OECD", "wb": "世界銀行",
     "bls": "米国労働統計局（BLS）", "eurostat": "欧州連合統計局（Eurostat）",
+    "omb": "米国行政管理予算局（OMB）",
 }
 _ISO3 = re.compile(r"[A-Z]{3}")
 # dataset ごとの「分析の定石」（式・系列 ID・定義＝値は含まない）。目録（list_datasets）に載せて利用側の LLM に届ける。
-from intlstats.core.dataset_notes import SDBS_ANALYSIS_NOTES as _SDBS_NOTES, STAN_ANALYSIS_NOTES as _STAN_NOTES  # noqa: E402
-DATASET_ANALYSIS_NOTES = {"sdbs": _SDBS_NOTES, "stan": _STAN_NOTES}
+from intlstats.core.dataset_notes import ANALYSIS_NOTES as DATASET_ANALYSIS_NOTES  # noqa: E402（dataset → 分析の定石）
 
 
 @dataclass(frozen=True)

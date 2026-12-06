@@ -7,9 +7,16 @@ freshness＝取得元に新しいデータが出たかの**存否確認**（読�
 - IMF DataMapper／世銀／OECD＝取得元の最新の年を収録の最終期と直接比べる（状態ファイルの差分ではない＝取込待ちは今の比較で決まる）。
   日本の値で見る（どの系列にも日本が入っている＝1 回の問い合わせで足りる）。
 - 米 BLS／Eurostat＝最新の月を前回の確認（`intlstats/data/cache/freshness.json`・git 外）と比べる。
+- **国によって年の範囲が違う年次の表・改定のある表は、年の比較では気づけない**（2026-12-06・B56 段 3）＝系列の accessor の `probe` で
+  探り方を選ぶ。どれも前回の確認と比べる：
+  - OECD `probe=digest`（政府の研究開発予算）＝取込と同じ URL を取り、取込が採る行（国・値・状態の印）の指紋を比べる。
+    「日本の最新の年」と「収録の全部の国の最大の年」を比べる既定の探り方だと、先に次の年を持つ国があるとき日本の新しい年に気づけず、
+    暫定値の確定にも気づけない。
+  - Eurostat `probe=updated`＝表の更新日時（JSON-stat の `updated`）を比べる（年次の表は、値の無い次の年の列が先に立つ）。
+  - 米国 OMB の歴史表＝一覧のページにある Excel の URL（版ごとにファイル名が変わる）を比べる。
 - 判定は保守的：分からないものは changed=None で正直に返す。失敗は status=error で数える（note の文言で判定しない）。
-- ★ OECD SDMX は 1 時間 60 ダウンロードの制限（解除手段なし）＝OECD の確認は dataflow 1 本だけ。BLS は日次 25 リクエストの枠
-  （キー不要）＝dataset 単位で 1 回。
+- ★ OECD SDMX は 1 時間 60 ダウンロードの制限（解除手段なし）＝OECD の確認は dataset ごとに 1 本だけ（`probe=digest` は URL ごとに 1 本）。
+  BLS は日次 25 リクエストの枠（キー不要）＝dataset 単位で 1 回。
 
 実行（リポジトリ root・月次目安）：
     python -m intlstats.ops.freshness            # 日本語サマリ（--json で機械可読）
@@ -18,6 +25,7 @@ freshness＝取得元に新しいデータが出たかの**存否確認**（読�
 次の一手＝`python -m intlstats.ops.refresh`（更新ありだけ再取込 → ゲート → 人が差分を確かめてコミット）。
 """
 import csv
+import hashlib
 import io
 import json
 import urllib.parse
@@ -74,12 +82,18 @@ def build_probes(registry: Registry) -> dict:
             # クエリは取込と同じ組み立て（eurostat.API＋定義の params・geo の先頭 1 国）＝URL を複製しない
             p["kind"] = "eurostat"
             p.setdefault("queries", {})[str(a.get("dataset", ""))] = (dict(a.get("params") or {}), (a.get("geo") or ["DE"])[0])
+            if a.get("probe") == "updated":
+                p.setdefault("by_updated", set()).add(str(a.get("dataset", "")))
         elif t == "imf_dm":
             p["kind"] = "imf"; p.setdefault("indicators", set()).add(str(a.get("indicator", "")))
         elif t == "wb_api":
             p["kind"] = "wb"; p.setdefault("indicators", set()).add(str(a.get("indicator", "")))
+        elif t == "oecd_sdmx" and a.get("probe") == "digest":
+            p["kind"] = "oecd_digest"; p.setdefault("members", []).append(s)
         elif t == "oecd_sdmx":
             p["kind"] = "oecd"; p.setdefault("flows", set()).add(str(a.get("dataflow", "")))
+        elif t == "omb_hist_xlsx":
+            p["kind"] = "omb"; p.setdefault("tables", set()).add(str(a.get("table", "")))
         elif t in EXCLUDED_TYPES:
             p["kind"] = p["kind"] or "excluded"; p["excluded_reason"] = EXCLUDED_TYPES[t]
         else:
@@ -116,6 +130,9 @@ def run_probe(key: str, p: dict, state: dict) -> dict:
             for ds, (params, geo) in sorted(p.get("queries", {}).items()):
                 q = [("format", "JSON"), ("lang", "en"), ("lastTimePeriod", "1"), ("geo", geo)] + sorted((k, str(v)) for k, v in params.items())
                 d = get_json(EUROSTAT_API + ds + "?" + urllib.parse.urlencode(q))
+                if ds in p.get("by_updated", ()):   # 年次の表＝更新日時で見る（値の無い次の年の列が先に立つ＝最新の期では気づけない）
+                    sigs.append(f"更新 {d['updated']}（{ds}）")
+                    continue
                 latest = max(d["dimension"]["time"]["category"]["index"].keys()) if d else ""
                 sigs.append(f"最新 {latest}（{ds}）")
             row["signal"] = " / ".join(sigs)
@@ -155,6 +172,35 @@ def run_probe(key: str, p: dict, state: dict) -> dict:
                 row["signal"] = f"最新 {max(periods)}" if periods else ""
             except Exception as e:  # noqa: BLE001
                 _frame.fail(row, f"OECD 解析失敗（{e}）")
+    elif p["kind"] == "oecd_digest":
+        from intlstats.ingest.intl import oecd_select, oecd_url
+        try:
+            cells, fetched = [], {}
+            for s in p.get("members", []):
+                url = oecd_url(s.accessor)
+                if url not in fetched:   # 同じ URL を分け合う系列は 1 回だけ取る（1 時間 60 本の枠）
+                    req = urllib.request.Request(url, headers={"User-Agent": UA})
+                    with urllib.request.urlopen(req, timeout=TIMEOUT * 5) as r:
+                        fetched[url] = list(csv.DictReader(io.StringIO(r.read().decode("utf-8"))))
+                cells += [(s.series_id, x["REF_AREA"], x["TIME_PERIOD"], x["OBS_VALUE"], status) for x, status in oecd_select(s, fetched[url])]
+            if not cells:
+                raise ValueError("取込が採る行が 0 件")
+            digest = hashlib.sha256(json.dumps(sorted(cells), ensure_ascii=False).encode()).hexdigest()[:12]
+            row["signal"] = f"指紋 {digest}（{len(cells)} 値・最新 {max(c[2] for c in cells)}）"
+            _frame.note_signal(row, key, state, prev)
+        except Exception as e:  # noqa: BLE001
+            _frame.fail(row, f"OECD 解析失敗（{e}）")
+    elif p["kind"] == "omb":
+        from intlstats.ingest import omb
+        try:
+            page = urllib.request.Request(omb.INDEX_URL, headers={"User-Agent": UA})
+            with urllib.request.urlopen(page, timeout=TIMEOUT * 2) as r:
+                index = r.read().decode("utf-8", errors="replace")
+            found = [omb.find_file(index, t) for t in sorted(p.get("tables", set()))]   # 1 つに決まらなければ失敗（推測しない）
+            row["signal"] = f"版 {' / '.join(sorted({ed for _u, ed in found}))}（{'・'.join(u.rsplit('/', 1)[-1] for u, _ed in found)}）"
+            _frame.note_signal(row, key, state, prev)
+        except Exception as e:  # noqa: BLE001
+            _frame.fail(row, f"probe 失敗: {e}")
     elif p["kind"] == "excluded":
         row["note"] = f"自動確認の対象外（{p.get('excluded_reason', '')}）"
         row["status"] = "excluded"

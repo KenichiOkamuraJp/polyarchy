@@ -30,3 +30,52 @@ STAN_ANALYSIS_NOTES = {
     "coverage": "SNA ベース＝個人企業・政府・非営利を含む全経済（法人企業統計とは母集団が違う）。日本側の同じ定義は統計参照DB の cao.sna_activity（暦年）。",
     "per_worker": "一人当たり付加価値＝value_added ÷ employment（同じ国・同じ活動・同じ年）。国際比較は PPP 換算後に。",
 }
+
+# B56 段 3（2026-12-06）：宇宙の予算（開発計画 §5.2＝定義の違い）。3 つの取得元の数字は範囲が違う＝混ぜない。
+GBARD_ANALYSIS_NOTES = {
+    "definition": ("GBARD（Government budget allocations for R&D）＝政府の**研究開発の予算**を目的別（NABS 2007）に分けたもの。ここに収録するのは目的"
+                   "「宇宙の探査と利用」（NABS03）だけ＝宇宙に関する予算の全部ではない（研究開発でない事業費は入らない。防衛目的の研究開発は目的「防衛」の側に入る）。"),
+    "do_not_mix": ("日本の宇宙関係予算（統計参照DB の系列 cao.spacebud＝内閣府の集計）や米国の予算の数字（us_budget＝OMB の機能別・機関別）とは集計の範囲が違う＝"
+                   "並べて差や比を取らない。国どうしを比べるなら、この dataset の中（同じ定義）で比べる。"),
+    "units": ("space_lcu_current は国ごとの自国通貨（百万）＝値ごとの通貨コードは出典の accessor.CURRENCY。国をまたいで比べるなら space_usd_ppp_current"
+              "（OECD が公表した PPP 換算）。どちらも当年価格＝時系列の伸びは物価の分を含む。本サービスは通貨の換算をしない。"),
+    "flags": ("値の status に OECD の印が付く（D=定義が異なる・B=系列断層・E=推計値・P=暫定値・K=他区分に含む・S2=内訳が未改定で改定後の合計と合わない）。"
+              "日本は全年に D。何がどう違うかは OECD のメタデータに書かれている（本サービスは印だけを返す）。暫定値は確定で変わり得る。"),
+    "coverage": ("国によって年の範囲が違う（始まりも終わりも国ごと・途中で止まった国がある）＝国ごとの範囲は値を引いて確かめる。中国・インドは OECD の表に無い＝"
+                 "収録なし（近い国・別の取得元の数字で埋めない）。OECD 計・EU27 の集計と台湾は収録していない。欧州宇宙機関（ESA）の予算・インド宇宙省の予算は、"
+                 "取得元の利用条件のため収録していない。"),
+    "shares": "割合は別の表にある＝msti（民生の GBARD に占める割合）・gbard_eu（GBARD 全体に占める割合と対 GDP 比・EU 加盟国）。分母が違う。",
+}
+MSTI_ANALYSIS_NOTES = {
+    "definition": ("OECD の主要科学技術指標（MSTI）の「民生の宇宙計画の GBARD」が、民生の GBARD（政府の研究開発の予算から防衛を除いたもの）に占める割合。"
+                   "Eurostat の割合（gbard_eu の space_pc_gbard＝分母は GBARD 全体）とは分母が違い、一致しない。"),
+    "vintage": ("MSTI の表と GBARD の表（dataset gbard）は改定の時期が違う＝直近の年を中心に、この割合のもとになった金額が gbard の金額と食い違う国・年がある"
+                "（2026-12-06 に両方の表を突き合わせて確かめた）。この割合と gbard の金額を掛け合わせて総額を逆算しない。"),
+    "flags": "値の status に OECD の印（D=定義が異なる・B=系列断層・E=推計値・P=暫定値）。日本は全年に D。",
+    "coverage": "国と年の範囲は gbard とほぼ同じだが、国ごとに 1〜数年ずれる。OECD 計・EU27 の集計と台湾は収録していない。中国・インドは表に無い。",
+}
+GBARD_EU_ANALYSIS_NOTES = {
+    "definition": ("Eurostat の GBARD（目的別・NABS 2007）の目的「宇宙の探査と利用」について、Eurostat が公表した 2 つの割合＝対 GDP 比（space_pc_gdp）と、"
+                   "GBARD 全体に占める割合（space_pc_gbard）。本サービスは割合を計算しない（公表された値をそのまま返す）。"),
+    "coverage": ("EU 加盟 27 か国だけ。原典には日本・米国・英国・韓国などの値もあるが、Eurostat の利用条件（EU・EFTA・加盟候補国以外の国のデータは商用の再利用が"
+                 "できない）のため収録していない。EU27・ユーロ圏の集計も収録していない。"),
+    "amounts": "金額（百万ユーロ・自国通貨）は収録していない＝金額は gbard（OECD の表）。OECD の割合（msti）は分母が民生の GBARD＝ここの割合とは一致しない。",
+    "flags": "値の status に Eurostat の印（p=暫定値・e=推計値・d=定義が異なる・b=系列断層）。",
+}
+US_BUDGET_ANALYSIS_NOTES = {
+    "definition": ("米国 行政管理予算局（OMB）の予算教書の歴史表（Historical Tables）。小機能 252「Space flight, research, and supporting activities」は"
+                   "連邦予算の機能別の分類、NASA は機関別の分類＝切り口が違い、値は一致しない。"),
+    "outlays_vs_authority": ("支出（Outlays）＝その年度に実際に支払われた額。予算権限（Budget authority）＝その年度に新たに債務を負ってよい額。"
+                             "同じ年度でも値が違い、年によっては大きく離れる＝どちらの数字かを必ず添える。"),
+    "fiscal_year": ("期は米国の会計年度（FY）。1977 年度からは前年 10 月〜当年 9 月（FY2024＝2023 年 10 月〜2024 年 9 月）、1976 年度までは前年 7 月〜当年 6 月。"
+                    "1976 年 7〜9 月の移行四半期（TQ）と、見込み（estimate）の年度は収録していない＝実績だけ。"),
+    "do_not_mix": ("名目の百万米ドル（物価の調整なし）。OECD の GBARD（dataset gbard＝研究開発の予算だけ）や、日本の宇宙関係予算"
+                   "（統計参照DB の系列 cao.spacebud）とは範囲が違う＝並べて差や比を取らない。"),
+    "edition": "予算教書の版ごとに過去の年度の値が改められることがある＝値の vintage に版（例 FY 2027 Budget）を残す。",
+}
+
+# dataset → 分析の定石（登録簿が目録に載せる・`test_core` が国内の系列への言及を見る）
+ANALYSIS_NOTES = {
+    "sdbs": SDBS_ANALYSIS_NOTES, "stan": STAN_ANALYSIS_NOTES,
+    "gbard": GBARD_ANALYSIS_NOTES, "msti": MSTI_ANALYSIS_NOTES, "gbard_eu": GBARD_EU_ANALYSIS_NOTES, "us_budget": US_BUDGET_ANALYSIS_NOTES,
+}

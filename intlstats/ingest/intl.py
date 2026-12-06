@@ -2,6 +2,9 @@
 国際機関の統計の取込（IMF DataMapper／OECD SDMX／世界銀行 API）。2026-12-05 に統計参照DB から移した（取り方は変えていない）。
 
 - 値は各 API の**原文の数値文字列**をそのまま保持（IMF/世銀 JSON は parse_float=str、OECD CSV は OBS_VALUE 列そのまま）。
+- OECD の状態の印は、既定では OBS_STATUS の 1 欄だけを値の status に残す。印が複数の欄に分かれる表（政府の研究開発予算＝
+  OBS_STATUS・_2・_3 と AUX_OBS_STATUS）は、系列の accessor の `flag_columns` に欄を並べる＝全部を「／」でつないで残す。
+  `carry` に並べた欄（例 CURRENCY＝値ごとの通貨コード）は、値の accessor に写す（2026-12-06・B56 段 3。指定の無い系列は前と同じ）。
 - 地域は ISO3（region_level=cty）。系列の region_codes に含まれる国だけ保存。
 - IMF WEO：版名（例 "World Economic Outlook (April 2026)"）を indicators から取り vintage/edition に刻む。
   **版年以降の年は値単位で kind=projection**（DataMapper は国別の「推計開始年」を出さないため、版年−1 年以前は観測値扱い。
@@ -102,18 +105,45 @@ OBS_STATUS_LABEL = {"B": "B=系列断層", "D": "D=定義が異なる", "E": "E=
                     "I": "I=受領機関による補完値", "K": "K=他区分に含む", "W": "W=他区分を含む", "P": "P=暫定値", "U": "U=信頼性が低い", "V": "V=未検証"}
 
 
+# 補助の印（AUX_OBS_STATUS）＝政府の研究開発予算の表で実在を確かめたもの（2026-12-06）。表に無いコードはコードのまま残す
+AUX_STATUS_LABEL = {"S2": "S2=内訳が未改定で、改定後の合計と合わない"}
+
+
 def _obs_status(code: str) -> str:
     code = (code or "").strip()
     if code in ("", "A"):
         return ""
-    return OBS_STATUS_LABEL.get(code, code)
+    return OBS_STATUS_LABEL.get(code, AUX_STATUS_LABEL.get(code, code))
+
+
+def oecd_url(a: dict) -> str:
+    """系列の accessor → 取得の URL（取込と鮮度確認が同じ URL を使う＝複製しない）。"""
+    # key＝SDMX のキー（次元を "." 区切り・空は全件・"+" で複数）。SDBS のように全件が 1 国 17MB の表は key で絞る（第 7 弾 B-3・2026-08-22）
+    return f"{OECD_BASE}{a['dataflow']}/{a.get('key', 'all')}?startPeriod={a.get('startPeriod', '1970')}&format=csvfilewithlabels"
+
+
+def oecd_select(s: Series, rows: list[dict]) -> list[tuple[dict, str]]:
+    """CSV の行から、その系列が採る行と状態の印を選ぶ＝[(行, status)…]（国・filter・数値の判定。取込と鮮度確認が同じ選び方を使う）。"""
+    a = s.accessor
+    filt: dict = a.get("filter", {})
+    flag_cols = a.get("flag_columns") or ["OBS_STATUS"]
+    out = []
+    for r in rows:
+        if r.get("REF_AREA") not in s.region_codes:
+            continue
+        if any(r.get(k) != v for k, v in filt.items()):
+            continue
+        if not is_numeric(r.get("OBS_VALUE", "") or ""):
+            continue
+        flags = [f for f in (_obs_status(r.get(c, "")) for c in flag_cols) if f]
+        out.append((r, "／".join(dict.fromkeys(flags))))
+    return out
 
 
 def ingest_oecd(s: Series, day: str) -> list[ValueRecord]:
     a = s.accessor
     df = a["dataflow"]  # 例 "OECD.SDD.TPS,DSD_PDB@DF_PDB,"
-    # key＝SDMX のキー（次元を "." 区切り・空は全件・"+" で複数）。SDBS のように全件が 1 国 17MB の表は key で絞る（第 7 弾 B-3・2026-08-22）
-    url = f"{OECD_BASE}{df}/{a.get('key', 'all')}?startPeriod={a.get('startPeriod', '1970')}&format=csvfilewithlabels"
+    url = oecd_url(a)
     # 同じ URL（＝同じ key）を複数系列が共有するときは 1 回だけ取得（1 時間 60 本の制限対策。STAN は measure ごとに 1 本の key を 36 活動で共有）
     if url in _OECD_MEMO:
         cp, rows = _OECD_MEMO[url]
@@ -134,21 +164,19 @@ def ingest_oecd(s: Series, day: str) -> list[ValueRecord]:
     if not rows:
         raise SourceError(f"{s.series_id}: OECD 応答が空")
     filt: dict = a.get("filter", {})
+    carry = a.get("carry") or []
+    missing = [c for c in list(a.get("flag_columns") or []) + list(carry) if c not in rows[0]]
+    if missing:  # 指定した欄が表から消えた＝印や通貨コードを黙って落とさない
+        raise SourceError(f"{s.series_id}: OECD の表に欄が無い {missing}")
     recs: list[ValueRecord] = []
-    for r in rows:
-        if r.get("REF_AREA") not in s.region_codes:
-            continue
-        if any(r.get(k) != v for k, v in filt.items()):
-            continue
-        val = r.get("OBS_VALUE", "")
-        if not is_numeric(val or ""):
-            continue
+    for r, status in oecd_select(s, rows):
         period = r.get("TIME_PERIOD", "")
-        recs.append(ValueRecord(series_id=s.series_id, period=period, region=r["REF_AREA"], value=val,
-                                status=_obs_status(r.get("OBS_STATUS", "")), vintage=day, retrieved_at=day,
+        recs.append(ValueRecord(series_id=s.series_id, period=period, region=r["REF_AREA"], value=r["OBS_VALUE"],
+                                status=status, vintage=day, retrieved_at=day,
                                 accessor={"type": "oecd_sdmx", "dataflow": df, "REF_AREA": r["REF_AREA"],
                                           **{k: r.get(k) for k in filt}, "TIME_PERIOD": period,
                                           **({"EST_METHOD": r["EST_METHOD"]} if r.get("EST_METHOD") else {}),  # STAN：OECD 推計（SUT/SBS 等）か原典か
+                                          **{c: r[c] for c in carry if r.get(c)},                               # 例 CURRENCY＝値ごとの通貨コード
                                           "cache": cache_rel(cp)}))  # 同一 (period, REF_AREA) の別値＝filter 不足は finish の assert_unique がエラーにする
     return recs
 

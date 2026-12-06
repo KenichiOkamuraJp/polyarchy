@@ -49,6 +49,7 @@ a{color:var(--accent)}
 <li>「IMF の World Economic Outlook で、米国・ドイツ・日本の実質 GDP 成長率の 2015〜2024 年を、出典つきで表にして」</li>
 <li>「OECD の時間当たり労働生産性（米ドル・購買力平価）で、米国・ドイツ・フランスの 2023 年の値は？」</li>
 <li>「米国の消費者物価指数（CPI-U・季節調整前）の 2024 年 1 月から 12 月までを月ごとに。原典も教えて」</li>
+<li>「OECD の政府の研究開発予算（GBARD）のうち、目的が宇宙の額を、米国・フランス・ドイツ・日本の 2024 年で。定義の注意も添えて」</li>
 </ol>
 <p>収録されていない統計・国を聞くと <code>found=false</code> が返ります。これは誤りではなく仕様です（値を作りません・近い国の値で代えません）。「ない」が続く統計は収録候補として記録され、拡充の優先順位に使われます。</p>
 
@@ -56,9 +57,11 @@ a{color:var(--accent)}
 <ul>
 <li><code>value</code> は公表どおりの文字列です（単位は <code>unit</code>）。通貨の換算・丸め・季節調整・基準改定の接続はしていません。自国通貨建ての値は、国をまたいでそのまま比べられません。</li>
 <li>国は <code>region</code> で指定します（ISO 3166-1 の 3 文字）。系列ごとに引ける国が違います＝<code>find_statistics</code> が返す <code>region_codes</code> にある国だけです。国名・年は検索語に入れません（系列の表題は指標の名前だけです）。</li>
-<li>期間の表記は系列ごとです（暦年 <code>2024</code>・月 <code>2024-03</code> など）。</li>
+<li>期間の表記は系列ごとです（暦年 <code>2024</code>・月 <code>2024-03</code>・会計年度 <code>FY2024</code> など）。会計年度がどの月に始まるかは国ごとに違います（米国の連邦政府は前年の 10 月から）＝系列の注記に書いてあります。</li>
+<li><code>status</code> には、取得元が値に付けた印が入ります（暫定値・推計値・定義が異なる・系列の断層など）。印の付いた値は、ほかの国・ほかの年とそのまま比べられないことがあります。</li>
 <li><code>kind=projection</code> は推計・予測値（観測値ではありません。IMF の見通しの先の年など）。<code>vintage</code> は公表時点、<code>retrieved_at</code> は取得日です。</li>
 <li>同じ名前の指標でも、機関が違えば定義・推計方法が違います（例：IMF の年平均の失業率と、米国 労働統計局の月次の失業率）。機関をまたいで値をつながないでください。</li>
+<li>宇宙の予算は、定義の違う 3 種類を別々の系列で収録しています：OECD の政府の研究開発予算（GBARD）のうち目的が宇宙のもの（研究開発の予算だけ・防衛目的の研究開発は別の目的に入る）／Eurostat の同じ予算の GDP 比と GBARD 全体に占める割合（EU 加盟国）／米国 行政管理予算局の予算の小機能「宇宙飛行・研究・関連活動」の支出と予算権限、NASA の予算権限（研究開発以外も含む）。同じ国・同じ年でも値は大きく違います。日本の宇宙関係予算（内閣府の集計）は <a href="/stats">stats（統計参照DB）</a>にあり、ここの値とは集計の範囲が違います。</li>
 <li><code>license.grade</code>：◎＝出典明示で商用利用可／○＝可だが条件あり／△＝商用利用は取得元への事前相談が必要。</li>
 </ul>
 
@@ -66,10 +69,11 @@ a{color:var(--accent)}
 <table>
 <tr><th>取得元</th><th>統計</th><th>規約</th><th>区分</th></tr>
 <tr><td>IMF</td><td>World Economic Outlook・Fiscal Monitor</td><td><a href="https://www.imf.org/en/about/copyright-and-terms#data">Copyright and Usage — Data</a>（再配布可・出典必須・商用は許諾申請）。IMF データは IMF から無償で入手できます</td><td>○</td></tr>
-<tr><td>OECD</td><td>Productivity database・Average annual wages・STAN（業種別）・Structural business statistics（規模階級別）</td><td><a href="https://www.oecd.org/en/about/terms-conditions.html">Terms and Conditions §3 Data</a></td><td>◎</td></tr>
+<tr><td>OECD</td><td>Productivity database・Average annual wages・STAN（業種別）・Structural business statistics（規模階級別）・Government budget allocations for R&amp;D（GBARD・目的別のうち宇宙）・Main Science and Technology Indicators（民生の GBARD に占める宇宙の割合）</td><td><a href="https://www.oecd.org/en/about/terms-conditions.html">Terms and Conditions §3 Data</a></td><td>◎</td></tr>
 <tr><td>世界銀行</td><td>World Development Indicators</td><td><a href="https://datacatalog.worldbank.org/public-licenses">CC BY 4.0</a></td><td>◎</td></tr>
 <tr><td>米国 労働統計局（BLS）</td><td>消費者物価指数（CPI-U）・失業率</td><td><a href="https://www.bls.gov/opub/copyright-information.htm">Copyright Information</a>（パブリックドメイン・出典は BLS）／<a href="https://www.bls.gov/developers/termsOfService.htm">API Terms of Service</a>。BLS.gov cannot vouch for the data or analyses derived from these data after the data have been retrieved from BLS.gov.</td><td>◎</td></tr>
-<tr><td>Eurostat</td><td>HICP・失業率（EU 加盟国のデータのみ収録）</td><td><a href="https://ec.europa.eu/eurostat/help/copyright-notice">Copyright notice and free re-use of data</a>（出典明示で商用・非商用とも再利用可。EU・EFTA・加盟候補国以外の国のデータは商用不可＝本サービスでは収録していません）</td><td>◎</td></tr>
+<tr><td>Eurostat</td><td>HICP・失業率・GBARD の目的別のうち宇宙（GDP 比・GBARD 全体に占める割合）（いずれも EU 加盟国のデータのみ収録）</td><td><a href="https://ec.europa.eu/eurostat/help/copyright-notice">Copyright notice and free re-use of data</a>（出典明示で商用・非商用とも再利用可。EU・EFTA・加盟候補国以外の国のデータは商用不可＝本サービスでは収録していません）</td><td>◎</td></tr>
+<tr><td>米国 行政管理予算局（OMB）</td><td>予算教書の Historical Tables（Table 3.2・5.1・5.2 のうち宇宙の小機能と NASA）</td><td><a href="https://www.whitehouse.gov/copyright/">Copyright Policy</a>（米連邦政府の著作物＝著作権の保護の対象外・出典は Office of Management and Budget）</td><td>◎</td></tr>
 </table>
 <p>出典表示の例：「Source: International Monetary Fund, World Economic Outlook, &lt;URL&gt;」「OECD (年), (データセット名), &lt;URL&gt;」。応答の <code>source.citation</code> にそのまま使える 1 行が入っています。</p>
 
@@ -78,7 +82,8 @@ a{color:var(--accent)}
 
 <h2>制限</h2>
 <ul>
-<li>収録は約 260 系列・9 データセット・56 か国（2026-12 時点）。系列によって収録している国と期間が違います。EU 全体・ユーロ圏などの集計の地域は収録していません（国別のみ）。</li>
+<li>収録は約 270 系列・13 データセット・56 か国（2026-12 時点）。系列によって収録している国と期間が違います。EU 全体・ユーロ圏・OECD 計などの集計の地域は収録していません（国別のみ）。</li>
+<li>宇宙の予算は、上の 3 つの取得元が公表している国だけです。中国・インドの値、欧州宇宙機関（ESA）の予算は収録していません（聞くと「ない」と返ります）。米国の予算の見込みの年度（実績でない年度）も収録していません。</li>
 <li>値は月次で更新します。機関が版を改めた値は、最新の公表値を返します。</li>
 <li>レート制限があります（通常の対話利用では到達しません）。</li>
 </ul>

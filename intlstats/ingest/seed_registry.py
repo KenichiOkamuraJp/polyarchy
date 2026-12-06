@@ -32,6 +32,7 @@ TAG_LABOR = TAGS["labor"]
 TAG_POP = TAGS["children_pop"]
 TAG_TRADE = TAGS["trade"]
 TAG_SME = TAGS["sme"]
+TAG_INNOV = TAGS["innovation"]
 
 # 部門（sector）＝統計参照DB と同じ語彙で、**国内で対応する統計と同じ部門**を付ける（2026-12-05 の決定＝開発計画 §10.9-2）。
 # dataset の既定と、measure ごとの例外。ここに無い dataset の系列は登録できない（_s が KeyError＝部門を付け忘れない）。
@@ -45,6 +46,11 @@ SECTOR_OF_DATASET = {
     "wdi": "マクロ",        # GDP の換算行列。人口・出生率・株式時価総額は下の例外
     "us": "物価・金融",      # 米国 CPI。失業率は下の例外
     "eu": "物価・金融",      # HICP。失業率は下の例外
+    # B56 段 3（2026-12-06）：宇宙の予算＝国内の対応は宇宙関係予算（統計参照DB の系列 cao.spacebud＝財政）
+    "gbard": "財政",        # OECD 政府の研究開発予算（目的別）
+    "msti": "財政",         # OECD 主要科学技術指標（民生の研究開発予算に占める割合）
+    "gbard_eu": "財政",     # Eurostat 政府の研究開発予算（対 GDP 比・全体に占める割合）
+    "us_budget": "財政",    # 米国 OMB の予算教書の歴史表
 }
 SECTOR_OF_MEASURE = {
     ("weo", "inflation"): "物価・金融", ("weo", "unemployment_rate"): "家計・労働", ("weo", "current_account_gdp"): "対外・国際",
@@ -344,6 +350,105 @@ def us_eu_monthly_series() -> list[Series]:
     return out
 
 
+# ---------------------------------------------------------------- B56 段 3（2026-12-06）：宇宙の予算（開発計画 §5）
+# 3 つの取得元・4 つの dataset。**定義が違う＝dataset を分け、定義の違いは dataset の説明（core/dataset_notes.py）に書く**
+# （系列の notes は系列に固有のことだけ）。日本の宇宙関係予算（統計参照DB の系列 cao.spacebud）とは混ぜない。
+# 通貨の換算・GDP 比の計算はしない（取得元が PPP・GDP 比として公表した値を、その名前で取る）。
+# 国の一覧は取得元に実在するコードだけ（2026-12-06 に各 API を取り直して確かめた）。台湾・集計の地域（OECD 計・EU27）は入れない。
+GBARD_DF = "OECD.STI.STP,DSD_RDS_GOV@DF_GBARD_NABS07,1.0"   # 次元＝REF_AREA.FREQ.MEASURE.SEO.FUNDMODE.TRANSCOORD.UNIT_MEASURE.PRICE_BASE
+MSTI_DF = "OECD.STI.STP,DSD_MSTI@DF_MSTI,1.3"               # 次元＝REF_AREA.FREQ.MEASURE.UNIT_MEASURE.PRICE_BASE.TRANSFORMATION
+# OECD の状態の印は 3 つの欄＋補助の欄に分かれる（日本は「断層＋定義が異なる」の年がある）＝全部を値の status に残す
+OECD_FLAG_COLUMNS = ["OBS_STATUS", "OBS_STATUS_2", "OBS_STATUS_3", "AUX_OBS_STATUS"]
+# OECD 加盟 37（コスタリカは表に無い）＋アルゼンチン・ブルガリア・クロアチア・ルーマニア・ロシア。中国・インドは表に無い
+CTY_GBARD = tuple(sorted((set(OECD_MEMBERS) - {"CRI"}) | {"ARG", "BGR", "HRV", "ROU", "RUS"}))
+# EU 加盟 27 か国（Eurostat の利用条件＝域外の国のデータは商用の再利用ができない＝日本・米国・英国ほかは原典にあるが入れない）
+EU27_GEO = {"AT": "AUT", "BE": "BEL", "BG": "BGR", "HR": "HRV", "CY": "CYP", "CZ": "CZE", "DK": "DNK", "EE": "EST", "FI": "FIN",
+            "FR": "FRA", "DE": "DEU", "EL": "GRC", "HU": "HUN", "IE": "IRL", "IT": "ITA", "LV": "LVA", "LT": "LTU", "LU": "LUX",
+            "MT": "MLT", "NL": "NLD", "PL": "POL", "PT": "PRT", "RO": "ROU", "SK": "SVK", "SI": "SVN", "ES": "ESP", "SE": "SWE"}
+US_FY_NOTE = "米国の会計年度（1977 年度から前年 10 月〜当年 9 月＝FY2024 は 2023-10〜2024-09。1976 年度までは前年 7 月〜当年 6 月）。"
+
+
+def space_budget_series() -> list[Series]:
+    """宇宙の予算：OECD GBARD（金額 2）・OECD MSTI（割合 1）・Eurostat（割合 2）・米国 OMB の歴史表（3）。"""
+    out: list[Series] = []
+    tags = (TAG_INNOV, TAG_FISCAL)
+    # ① OECD GBARD の目的「宇宙の探査と利用」（NABS03）。2 系列は同じ URL（1 回の取得）を共有し、filter で単位を分ける
+    gbard_key = ".A..NABS03...."
+    for meas, unit_code, ttl, unit, note in (
+            ("space_lcu_current", "XDC", "自国通貨・当年価格", "自国通貨（百万・当年価格）",
+             "単位は国ごとの自国通貨の百万（値ごとの通貨コードは出典の accessor.CURRENCY）＝国をまたいで比べるなら PPP の系列 oecd.gbard.space_usd_ppp_current.a.cty。"),
+            ("space_usd_ppp_current", "USD_PPP", "米ドル PPP・当年価格", "百万米ドル（PPP・当年価格）",
+             "PPP 換算は OECD が公表した値（本サービスは換算しない）。自国通貨の値は oecd.gbard.space_lcu_current.a.cty。")):
+        out.append(_s(
+            series_id=f"oecd.gbard.{meas}.a.cty",
+            title=f"OECD 政府の研究開発予算（GBARD）宇宙の探査と利用（{ttl}・国別・年次）", org="oecd", org_name="OECD",
+            source_url="https://data-explorer.oecd.org/", unit=unit, granularity="年次", freq="a", dataset="gbard", measure=meas,
+            region_level="cty", region_codes=CTY_GBARD, stat_name="Government budget allocations for R&D (GBARD)",
+            table_id="DF_GBARD_NABS07", table_title="GBARD by socio-economic objective (NABS 2007): Exploration and exploitation of space",
+            policy_tags=tags, first_period="1981", status="registered",
+            accessor={"type": "oecd_sdmx", "dataflow": GBARD_DF, "startPeriod": "1970", "key": gbard_key,
+                      "filter": {"MEASURE": "C", "SEO": "NABS03", "FUNDMODE": "_T", "UNIT_MEASURE": unit_code, "PRICE_BASE": "V"},
+                      "flag_columns": OECD_FLAG_COLUMNS, "carry": ["CURRENCY"], "probe": "digest"},
+            notes=note + " OBS_VALUE の全桁を保持。" + INTL_NOTE))
+    # ①' OECD MSTI の「民生の GBARD に占める宇宙の割合」。金額（USD_PPP）は GBARD の表から取る＝ここでは割合だけ
+    out.append(_s(
+        series_id="oecd.msti.civil_space_share_civil_gbard.a.cty",
+        title="OECD 主要科学技術指標（MSTI）民生の政府研究開発予算（GBARD）に占める宇宙の割合（国別・年次）", org="oecd", org_name="OECD",
+        source_url="https://data-explorer.oecd.org/", unit="％（民生の GBARD 比）", granularity="年次", freq="a", dataset="msti",
+        measure="civil_space_share_civil_gbard", region_level="cty", region_codes=CTY_GBARD,
+        stat_name="Main Science and Technology Indicators (MSTI)", table_id="DF_MSTI",
+        table_title="Civil GBARD for Space programmes as a percentage of civil GBARD", policy_tags=tags, first_period="1981", status="registered",
+        accessor={"type": "oecd_sdmx", "dataflow": MSTI_DF, "startPeriod": "1970", "key": ".A.C_SPA...",
+                  "filter": {"MEASURE": "C_SPA", "UNIT_MEASURE": "PT_GBARD_C"},
+                  "flag_columns": OECD_FLAG_COLUMNS, "probe": "digest"},
+        notes="分母は民生の GBARD（防衛を除く）＝GBARD 全体を分母にした Eurostat の割合 eurostat.gbard_eu.space_pc_gbard.a.cty とは一致しない。"
+              "OBS_VALUE の全桁を保持。" + INTL_NOTE))
+    # ② Eurostat の GBARD（gba_nabsfin07）の目的 NABS03：対 GDP 比・GBARD 全体に占める割合。金額は OECD の表から取る＝ここでは取らない
+    eu_geo = sorted(EU27_GEO)
+    for meas, unit_code, ttl, unit, note in (
+            ("space_pc_gdp", "PC_GDP", "対GDP比", "％（対GDP比）", "Eurostat が公表した対 GDP 比（本サービスは GDP 比を計算しない）。"),
+            ("space_pc_gbard", "PC_GBA", "GBARD 全体に占める割合", "％（GBARD 全体比）",
+             "分母は GBARD 全体（防衛を含む）＝民生の GBARD を分母にした OECD の割合 oecd.msti.civil_space_share_civil_gbard.a.cty とは一致しない。")):
+        out.append(_s(
+            series_id=f"eurostat.gbard_eu.{meas}.a.cty",
+            title=f"Eurostat 政府の研究開発予算（GBARD）宇宙の探査と利用 {ttl}（EU 加盟国・年次）",
+            org="eurostat", org_name="欧州連合統計局（Eurostat）",
+            source_url="https://ec.europa.eu/eurostat/databrowser/product/view/gba_nabsfin07",
+            unit=unit, granularity="年次", freq="a", dataset="gbard_eu", measure=meas, region_level="cty",
+            region_codes=tuple(sorted(EU27_GEO.values())), stat_name="Eurostat gba_nabsfin07", table_id="gba_nabsfin07",
+            table_title="GBARD by socioeconomic objectives (NABS 2007): Exploration and exploitation of space",
+            policy_tags=tags, first_period="2004", status="registered",
+            accessor={"type": "eurostat_api", "dataset": "gba_nabsfin07", "params": {"nabs07": "NABS03", "unit": unit_code},
+                      "geo": eu_geo, "probe": "updated"},
+            citation_template=f"Eurostat（gba_nabsfin07・GBARD 宇宙の探査と利用 {ttl}・国別／" + "{period}）取得 {retrieved_at}",
+            notes=note + " 小数 2 桁の表記のまま（末尾の 0 を落とさない）。" + INTL_NOTE))
+    # ③ 米国 OMB の予算教書の歴史表（Historical Tables）。Excel は版ごとにファイル名と置き場所が変わる＝一覧のページから見つける
+    omb_url = "https://www.whitehouse.gov/omb/information-resources/budget/historical-tables/"
+    f252 = "252 Space flight, research, and supporting activities"
+    for meas, table, row, header, ttl, first, note in (
+            ("space_flight_outlays", "3.2", f252, "Function and Subfunction",
+             "小機能 252 宇宙飛行・研究・支援活動の支出（Outlays）", "FY1962",
+             "支出（その年度に実際に支払われた額）。予算権限は omb.us_budget.space_flight_budget_authority.fy.cty＝別の数字。"),
+            ("space_flight_budget_authority", "5.1", f252, "Function and Subfunction",
+             "小機能 252 宇宙飛行・研究・支援活動の予算権限（Budget authority）", "FY1976",
+             "予算権限（その年度に新たに債務を負ってよい額）。支出は omb.us_budget.space_flight_outlays.fy.cty＝別の数字。"),
+            ("nasa_budget_authority", "5.2", "National Aeronautics and Space Administration", "Department or other unit",
+             "NASA（航空宇宙局）の予算権限（Budget authority・機関別）", "FY1976",
+             "機関別の予算権限＝機能別の小機能 252（omb.us_budget.space_flight_budget_authority.fy.cty）とは切り口が違い、値は一致しない。")):
+        out.append(_s(
+            series_id=f"omb.us_budget.{meas}.fy.cty", title=f"米国 OMB 歴史表 {ttl}（米国の会計年度）",
+            org="omb", org_name="米国行政管理予算局（OMB）", source_url=omb_url, unit="百万米ドル（名目）",
+            granularity="年度（米国の会計年度）", freq="fy", dataset="us_budget", measure=meas, region_level="cty", region_codes=("USA",),
+            stat_name="Budget of the United States Government, Historical Tables", table_id=f"Table {table}",
+            table_title={"3.2": "Outlays by Function and Subfunction", "5.1": "Budget Authority by Function and Subfunction",
+                         "5.2": "Budget Authority by Agency"}[table],
+            policy_tags=(TAG_FISCAL, TAG_INNOV), first_period=first, status="registered",
+            accessor={"type": "omb_hist_xlsx", "table": table, "row": row, "header": header},
+            citation_template=f"米国行政管理予算局（OMB）Historical Tables Table {table}（{ttl}／" + "{period}）取得 {retrieved_at}",
+            notes=note + " " + US_FY_NOTE + "実績の年度だけ収録（見込み〔estimate〕の年度と 1976 年の移行四半期〔TQ〕は収録しない）。region=USA。"))
+    return out
+
+
 # 発見層の別名（俗称・話し言葉）＝ notes に語を足すだけ（値・定義・表題は不変）。series 単位で刻む（dataset 単位だと細分の全部に付く）。
 # 足すときは先に評価問（data/eval/find_quality.jsonl）を立てる。
 DISCOVERY_ALIASES: tuple[tuple[tuple[str, ...], str], ...] = (
@@ -357,6 +462,8 @@ DISCOVERY_ALIASES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("oecd.stan.employment.total_activities.a.cty",), "業種別（経済活動別）雇用の国際比較。"),
     (("eurostat.eu.unemployment_rate.m.cty",), "欧州（独仏伊西）の失業率。"),
     (("eurostat.eu.hicp_yoy.m.cty",), "欧州（独仏伊西）のインフレ率・消費者物価。"),
+    (("oecd.gbard.space_lcu_current.a.cty", "oecd.gbard.space_usd_ppp_current.a.cty"), "各国の政府の宇宙予算（研究開発の分）の国際比較。"),
+    (("omb.us_budget.space_flight_outlays.fy.cty", "omb.us_budget.space_flight_budget_authority.fy.cty"), "米国の連邦政府の宇宙予算。"),
 )
 
 
@@ -365,6 +472,7 @@ def build() -> list[Series]:
     S: list[Series] = []
     S += us_eu_monthly_series()   # 米 BLS・Eurostat（月次）
     S += intl_series()            # IMF・OECD・世界銀行（暦年）
+    S += space_budget_series()    # 宇宙の予算：OECD GBARD・MSTI／Eurostat／米国 OMB（B56 段 3）
     return S
 
 

@@ -20,10 +20,15 @@ _LABEL = {
 # dataset → 期の種類（全 measure 共通）
 _BY_DATASET = {
     "pdb": "flow", "stan": "flow", "earnings": "flow",
+    "us_budget": "flow",   # 米国 OMB の歴史表＝会計年度の中の支出・予算権限（年度の始まりは系列の notes）
 }
 # 宣言しない dataset（理由）
 UNDECLARED_DATASETS = {
     "fm": "IMF Fiscal Monitor の債務残高の時点（暦年末／会計年度末）は国で違い得る",
+    # 政府の研究開発予算（GBARD）は予算の数字＝年の区切り（暦年か、各国の予算年度か）を原典で国ごとに確かめていない
+    "gbard": "GBARD の年の区切り（暦年か各国の予算年度か）を原典で確かめていない",
+    "msti": "GBARD に基づく割合＝年の区切りを原典で確かめていない",
+    "gbard_eu": "GBARD に基づく割合＝年の区切りを原典で確かめていない",
 }
 _MEASURE_RULE_DATASETS = ("weo", "wdi", "sdbs", "us", "eu")
 
