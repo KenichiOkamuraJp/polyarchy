@@ -123,8 +123,11 @@ def oecd_url(a: dict) -> str:
 
 
 def oecd_select(s: Series, rows: list[dict]) -> list[tuple[dict, str]]:
-    """CSV の行から、その系列が採る行と状態の印を選ぶ＝[(行, status)…]（国・filter・数値の判定。取込と鮮度確認が同じ選び方を使う）。"""
+    """CSV の行から、その系列が採る行と状態の印を選ぶ＝[(行, status)…]（国・filter・数値の判定。取込と鮮度確認が同じ選び方を使う）。
+    accessor の withheld＝取得元の明らかな誤りとして採らない値（国 → その値・理由・確かめた日）。宣言した値だけを飛ばす
+    ＝取得元が直せば、新しい値は自動で入る（B60）。"""
     a = s.accessor
+    withheld = {c: float(w["value"]) for c, w in (a.get("withheld") or {}).items()}
     filt: dict = a.get("filter", {})
     flag_cols = a.get("flag_columns") or ["OBS_STATUS"]
     out = []
@@ -134,6 +137,8 @@ def oecd_select(s: Series, rows: list[dict]) -> list[tuple[dict, str]]:
         if any(r.get(k) != v for k, v in filt.items()):
             continue
         if not is_numeric(r.get("OBS_VALUE", "") or ""):
+            continue
+        if r["REF_AREA"] in withheld and float(r["OBS_VALUE"]) == withheld[r["REF_AREA"]]:
             continue
         flags = [f for f in (_obs_status(r.get(c, "")) for c in flag_cols) if f]
         out.append((r, "／".join(dict.fromkeys(flags))))

@@ -26,6 +26,8 @@
     丸めで 1 つだけ 0 になった値では止めない・一部の系列だけ取れた dataset は戻す（版を混ぜない）・認めた dataset だけ通す
 15. OECD の企業統計の取得は指標ごとに 1 回（1 時間 60 件の制限）
 
+16. 取得元の明らかな誤りの保留：宣言した系列 × 国の、宣言した値だけを取り込まない（取得元が直せば自動で入る）・引くと「ない」と理由を返す
+
 値ストアや統計参照DB の値のファイルが手元に無いと 10・11・13 は飛ばす（SKIP）。`INTLSTATS_TEST_STRICT=1`（release.sh が付ける）では
 **飛ばした検査が 1 つでもあれば FAIL**（データの復元漏れ・代表系列の改名で検査が黙って外れない）。
 
@@ -612,6 +614,46 @@ def test_sdbs_requests_are_shared() -> None:
     assert len(ss) == 67 and len(by) == 4 and all(len(u) == 1 for u in by.values()), {m: len(u) for m, u in by.items()}
 
 
+def test_withheld() -> None:
+    """取得元の明らかな誤りの保留（B60・案 3）。OECD の企業統計の新しい版が、ニュージーランドの事業部門計の企業数を 25 年分 0 社と載せた。"""
+    from intlstats.ingest.intl import oecd_select
+    from intlstats.serving.mcp_server import IntlStatsService
+    reg = default_registry()
+    held = {(s.series_id, c): w for s in reg.series.values() for c, w in (s.accessor.get("withheld") or {}).items()}
+    assert {k[0].rsplit("-", 1)[0] for k in held} == {"oecd.sdbs.enterprises.bizecon_exfin"} and len(held) == 6 and {k[1] for k in held} == {"NZL"}, \
+        "保留の一覧が決めた範囲（ニュージーランドの事業部門計の企業数・6 系列）と違う＝足すときは運営者が決めてからこの検査も直す"
+    for (sid, c), w in held.items():
+        assert c in reg.series[sid].region_codes and w["value"] and w["reason"] and re.fullmatch(r"\d{4}-\d{2}-\d{2}", w["checked"]), (sid, w)
+    sid = "oecd.sdbs.enterprises.bizecon_exfin-allsize.a.cty"
+    s, other = reg.series[sid], reg.series["oecd.sdbs.enterprises.mfg-allsize.a.cty"]
+
+    def row(x, c, y, v):
+        return {"REF_AREA": c, "TIME_PERIOD": y, "OBS_VALUE": v, "OBS_STATUS": "A", **x.accessor["filter"]}
+    src = [("NZL", "2023", "0"), ("NZL", "2024", "0.0"), ("NZL", "2022", "120000"), ("JPN", "2021", "0"), ("CAN", "2021", "5")]
+    took = [(r["REF_AREA"], r["OBS_VALUE"]) for r, _ in oecd_select(s, [row(s, *x) for x in src])]
+    assert took == [("NZL", "120000"), ("JPN", "0"), ("CAN", "5")], f"保留は宣言した国の宣言した値だけ {took}"
+    assert len(oecd_select(other, [row(other, *x) for x in src])) == 5, "保留を宣言していない系列の 0 まで落とした"
+    # 引いたときの答え＝「ない」と理由（単年・範囲・パネル）。値が入っている国・保留でない国の案内は変わらない
+    with tempfile.TemporaryDirectory() as t:
+        write_values(Path(t), sid, [ValueRecord(sid, "2021", "CAN", "5", "", "v", "2026-01-01", {})])
+        svc = IntlStatsService(reg, ValueStore(Path(t)), capture=lambda r: None, log=logging.getLogger("t.intlstats"))
+        for per in ("2024", "2020..2024"):
+            r = svc.lookup_statistic(sid, per, "NZL")
+            assert r["found"] is False and r["reason"] == "not_published" and "保留" in r["hint"] and "2026-12-20" in r["hint"], r
+            assert "保留" not in svc.lookup_statistic(sid, per, "DEU")["hint"]
+        e = svc.lookup_panel("2024", [sid], None, {}, "NZL")["errors"]
+        assert e and "保留" in e[0]["hint"], e
+        assert svc.lookup_statistic(sid, "2021", "CAN")["found"]
+        write_values(Path(t), sid, [ValueRecord(sid, "2022", "NZL", "120000", "", "v", "2026-01-01", {})])
+        svc = IntlStatsService(reg, ValueStore(Path(t)), capture=lambda r: None, log=logging.getLogger("t.intlstats"))
+        assert svc.lookup_statistic(sid, "2022", "NZL")["found"], "取得元が直した値まで隠している"
+    store = ValueStore()
+    need(store, sid)
+    left = [(a, v.period) for (a, c), w in held.items() for v in store._load(a).values()
+            if v.region == c and float(v.value) == float(w["value"])]
+    assert not left, f"保留した値が値ストアに入っている {left[:3]}"
+
+
 TESTS = (
     ("語彙の宣言（コーパス ID・国の粒度・国コードの形・国の一覧は必須）", test_vocabulary),
     ("登録簿を組で書いて読む・片方だけ変えると読まない・違反は書かない", test_registry_roundtrip),
@@ -629,6 +671,7 @@ TESTS = (
     ("取込の前後の見張り（消失と全部 0 は戻して止める・一部だけの取得は戻す・認めた dataset だけ通す）", test_revision_guard),
     ("定型更新が見張りを通る（止まったら 1・登録簿は戻した後の値から）", test_refresh_is_guarded),
     ("OECD の企業統計の取得は指標ごとに 1 回", test_sdbs_requests_are_shared),
+    ("取得元の明らかな誤りの保留（宣言した国の宣言した値だけ・理由を返す・直れば自動で入る）", test_withheld),
 )
 
 

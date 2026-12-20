@@ -94,6 +94,10 @@ class ValueService:
         """region_not_available の hint を差し替える案内（無ければ None＝提供地域の一覧）。"""
         return None
 
+    def no_region_values_hint(self, s: Series, region: str) -> Optional[str]:
+        """提供地域なのに値が 1 つも無いときの hint を差し替える案内（無ければ None＝取得元に収録なし）。値は含めない。"""
+        return None
+
     def beyond_last_hint(self, s: Series) -> str:
         """提供範囲より先の期を問われたときに足す案内（無ければ空）。値は含めない。"""
         return ""
@@ -288,7 +292,8 @@ class ValueService:
         if is_range:
             ps = store.periods(series_id, region)
             if not ps:
-                return nf("not_published", hint=f"region={region} の値は取得元に収録されていません（提供地域: {list(s.region_codes)}）")
+                return nf("not_published", hint=self.no_region_values_hint(s, region)
+                          or f"region={region} の値は取得元に収録されていません（提供地域: {list(s.region_codes)}）")
             rng = f"{ps[0]}〜{ps[-1]}"
             hits = [p for p in ps if (pp := parse(p)) is not None and lo.sort_key() <= pp.sort_key() <= hi.sort_key()]
             if not hits:
@@ -331,7 +336,8 @@ class ValueService:
         if v is None:
             ps = store.periods(series_id, region)
             if not ps:
-                return nf("not_published", hint=f"region={region} の値は取得元に収録されていません（提供地域: {list(s.region_codes)}）")
+                return nf("not_published", hint=self.no_region_values_hint(s, region)
+                          or f"region={region} の値は取得元に収録されていません（提供地域: {list(s.region_codes)}）")
             rng = f"{ps[0]}〜{ps[-1]}"
             p_in = parse(period)
             reason = "out_of_range"

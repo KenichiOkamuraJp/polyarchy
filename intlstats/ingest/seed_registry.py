@@ -152,6 +152,17 @@ def oecd_stan_series() -> list[Series]:
     return out
 
 
+# 取得元の明らかな誤りとして取り込まない値（B60・運営者の決定 2026-12-20）＝(measure, 活動) → 国 → その値・理由・確かめた日。
+# 足すのは、誤りだと原典の中で示せるものだけ（「大きく動いた」は理由にならない）。足す・外すは運営者が決めて test_core の検査も直す。
+# 取得元が直すと新しい値は自動で入る＝そのときは宣言を外す
+SDBS_WITHHELD = {
+    ("enterprises", "bizecon_exfin"): {"NZL": {
+        "value": "0", "checked": "2026-12-20",
+        "reason": ("取得元（OECD）は、この国の事業部門計の企業数を 2000〜2024 年の全部の年・全部の規模で 0 社と載せている。"
+                   "同じ表の製造業と全産業計には企業があるので、取得元の誤りと見て取り込んでいない。")}},
+}
+
+
 def oecd_sdbs_series() -> list[Series]:
     # 指標ごとに 1 本のキー（活動と規模は "+" で全部並べる）を全系列で共有する＝取得は 4 回（系列ごとだと 67 回＝OECD の 1 時間 60 件を
     # 超えて、取れた系列と取れなかった系列の版が混ざる・B60）。系列の選び分けは filter
@@ -172,7 +183,8 @@ def oecd_sdbs_series() -> list[Series]:
                     table_title="SDBS Business statistics by size class and economic activity", policy_tags=tuple(tags),
                     accessor={"type": "oecd_sdmx", "dataflow": SDBS_DF, "startPeriod": "2000",
                               "key": f"A..{mcode}.{acts}.{sizes}.",
-                              "filter": {"MEASURE": mcode, "ACTIVITY": acode, "SIZE_CLASS": scode}},
+                              "filter": {"MEASURE": mcode, "ACTIVITY": acode, "SIZE_CLASS": scode},
+                              **({"withheld": SDBS_WITHHELD[(meas, aslug)]} if (meas, aslug) in SDBS_WITHHELD else {})},
                     first_period="2005", status="registered",
                     notes=(mnote + " " if mnote else "") + SDBS_NOTE + " " + INTL_NOTE))
     return out
