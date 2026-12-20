@@ -22,6 +22,10 @@
 13. 実データ（宇宙の予算）：国の一覧のどの国にも値がある・状態の印と通貨コードが残っている・末尾の 0 が落ちていない・
     見込みの年度が入っていない
 
+14. 取込の前後の見張り（`polyarchy_values.revision`）：あった値が消えた・国の値が全部 0 になった dataset は取込前に戻して止める・
+    丸めで 1 つだけ 0 になった値では止めない・一部の系列だけ取れた dataset は戻す（版を混ぜない）・認めた dataset だけ通す
+15. OECD の企業統計の取得は指標ごとに 1 回（1 時間 60 件の制限）
+
 値ストアや統計参照DB の値のファイルが手元に無いと 10・11・13 は飛ばす（SKIP）。`INTLSTATS_TEST_STRICT=1`（release.sh が付ける）では
 **飛ばした検査が 1 つでもあれば FAIL**（データの復元漏れ・代表系列の改名で検査が黙って外れない）。
 
@@ -469,6 +473,145 @@ def test_space_budget_data() -> None:
         "Eurostat の失業率に状態の印が残っていない"
 
 
+def _fake_refresh_case(d: Path, before: dict, after: dict, *, accept=(), raises: bool = False, restore_partial: bool = True):
+    """取込前の値 before・取込が書く値 after（どちらも {系列: {(国, 期): 値}}）で見張りを 1 回流す → (結果, 取込後の置き場の中身, 表示)。"""
+    import shutil
+    from polyarchy_values import revision
+    vals = d / "values"
+    shutil.rmtree(vals, ignore_errors=True)
+
+    def put(sid, rows):
+        write_values(vals, sid, [ValueRecord(sid, p, r, v, "", "v", "2026-01-01", {}) for (r, p), v in rows.items()])
+    vals.mkdir(parents=True)
+    for sid, rows in before.items():
+        put(sid, rows)
+        os.utime(vals / f"{sid}.jsonl", (1_000_000_000, 1_000_000_000))      # 書き換えの有無を更新時刻で見る＝前の値は昔の時刻にしておく
+
+    def run() -> bool:
+        for sid, rows in after.items():
+            put(sid, rows)
+        if raises:
+            raise RuntimeError("取込が途中で止まった")
+        return len(after) == len(sids)
+    sids = sorted(set(before) | set(after))
+    groups: dict = {}
+    for sid in sids:
+        groups.setdefault(tuple(sid.split(".")[:2]), []).append(sid)
+    out: list[str] = []
+    res = None
+    try:
+        res = revision.guarded_ingest(groups=groups, values_dir=vals, backup_root=d / "backup", run=run, accept_loss=accept,
+                                      restore_partial=restore_partial, say=out.append)
+    except RuntimeError:
+        assert raises
+    now = {sid: {(r.region, r.period): r.value for r in ValueStore(vals)._load(sid).values()} for sid in sids}
+    return res, now, "\n".join(out)
+
+
+def test_revision_guard() -> None:
+    """取込の前後の見張り（B60）。2026-12-20 に、取得元の新しい版で国の値がまとまって消え・全部 0 になり、どのゲートも気づかなかった。"""
+    from polyarchy_values import revision
+    old = {"o.a.x": {("JPN", "2020"): "10", ("JPN", "2021"): "11", ("NZL", "2019"): "5", ("NZL", "2020"): "6", ("NZL", "2021"): "7"},
+           "o.b.x": {("JPN", "2020"): "0.1", ("JPN", "2021"): "0.2"}}
+
+    def new(a=None, b=None):
+        return {"o.a.x": {**old["o.a.x"], **(a or {})}, "o.b.x": {**old["o.b.x"], **(b or {})}}
+    with tempfile.TemporaryDirectory() as t:
+        d = Path(t)
+        # ふつうの更新（新しい年・小さな改定・丸めで 1 つだけ 0）は通す
+        ok = new({("JPN", "2022"): "12", ("JPN", "2021"): "11.5"}, {("JPN", "2021"): "0.0"})
+        res, now, _ = _fake_refresh_case(d, old, ok)
+        assert res.ok and not res.blocked and now == ok, res
+        # あった値が消えた＝その dataset だけ取込前に戻して止める（ほかの dataset の更新は残す）
+        gone = new(b={("JPN", "2022"): "0.3"})
+        gone["o.a.x"] = {k: v for k, v in gone["o.a.x"].items() if k != ("NZL", "2019")}
+        res, now, out = _fake_refresh_case(d, old, gone)
+        assert not res.ok and res.blocked == {("o", "a")} and now["o.a.x"] == old["o.a.x"] and now["o.b.x"] == gone["o.b.x"], (res, now)
+        assert "NZL" in out and "o:a" in out and "--accept-loss a" in out, out
+        kept = {(r.region, r.period): r.value for r in ValueStore(res.snapshot.dir / "after")._load("o.a.x").values()}
+        assert kept == gone["o.a.x"], "止めた dataset の新しい値が、調べるための控えに残っていない"
+        # もう一度流しても、また止まる（1 回目で値が置き換わって 2 回目に素通りしない）
+        res, now, _ = _fake_refresh_case(d, now, gone)
+        assert res.blocked == {("o", "a")}
+        # 国の値が全部 0 になった＝止める／2 期しか無い国・前から全部 0 の国では止めない
+        zero = new({("NZL", "2019"): "0", ("NZL", "2020"): "0.0", ("NZL", "2021"): "0"})
+        assert _fake_refresh_case(d, old, zero)[0].blocked == {("o", "a")}
+        assert _fake_refresh_case(d, zero, zero)[0].ok
+        assert _fake_refresh_case(d, old, new(b={("JPN", "2020"): "0", ("JPN", "2021"): "0"}))[0].ok
+        # 大きく動いた値は知らせるだけ
+        res, now, out = _fake_refresh_case(d, old, new({("JPN", "2021"): "1100"}))
+        assert res.ok and now["o.a.x"][("JPN", "2021")] == "1100" and any(f.kind == "moved" for f in res.findings) and "JPN" in out
+        # 原典を確かめて認めた dataset だけ通す（別の dataset を認めても通らない）
+        assert _fake_refresh_case(d, old, gone, accept=("a",))[1]["o.a.x"] == gone["o.a.x"]
+        assert _fake_refresh_case(d, old, gone, accept=("b",))[0].blocked == {("o", "a")}
+        # 一部の系列だけ取れた dataset は戻す（版を混ぜない）・全部取れなかった dataset はそのまま・初めて入る系列は消して戻す
+        two = {"o.a.x": {("JPN", "2020"): "1"}, "o.a.y": {("JPN", "2020"): "2"}}
+        res, now, out = _fake_refresh_case(d, two, {"o.a.x": {("JPN", "2020"): "9"}})
+        assert not res.ok and res.partial == {("o", "a")} and now == two and "o.a.y" in out, (res, now)
+        res, now, _ = _fake_refresh_case(d, {"o.a.y": two["o.a.y"], "o.a.z": two["o.a.y"]}, {"o.a.x": {("JPN", "2020"): "9"}})
+        assert res.partial == {("o", "a")} and now["o.a.x"] == {}, now
+        res, now, _ = _fake_refresh_case(d, two, {"o.a.x": {("JPN", "2020"): "9"}}, restore_partial=False)
+        assert not res.partial and now["o.a.x"] == {("JPN", "2020"): "9"}
+        # 取込が途中で止まっても、半分だけ新しい dataset を残さない
+        assert _fake_refresh_case(d, two, {"o.a.x": {("JPN", "2020"): "9"}}, raises=True)[1] == two
+        # 控えから手で戻す。別の置き場の控えは使わない
+        res, now, _ = _fake_refresh_case(d, old, ok)
+        assert now != old and revision.Snapshot.open(res.snapshot.dir, d / "values").restore() == 2
+        assert {(r.region, r.period): r.value for r in ValueStore(d / "values")._load("o.a.x").values()} == old["o.a.x"]
+        assert _raises(lambda: revision.Snapshot.open(res.snapshot.dir, d / "other"), ValueError)
+        assert _raises(lambda: revision.Snapshot.open(d / "values", d / "values"), ValueError)
+
+
+def test_refresh_is_guarded() -> None:
+    """定型更新が見張りを通る（素の取込に戻っていない）＝止まったら終了コード 1・登録簿は戻した後の値から作り直す。"""
+    import contextlib
+    import io
+    import types
+    from intlstats.ops import refresh
+    sid = "oecd.pdb.gdp_per_hour.a.cty"
+    reg = default_registry()
+    sid = sid if sid in reg.series else next(s.series_id for s in reg.series.values() if s.dataset == "pdb")
+    saved = {n: getattr(refresh, n) for n in ("VALUES_DIR", "BACKUP_DIR", "run_ingest", "regenerate", "subprocess")}
+    with tempfile.TemporaryDirectory() as t:
+        d = Path(t)
+        rec = [ValueRecord(sid, p, "JPN", "1", "", "v", "2026-01-01", {}) for p in ("2020", "2021")]
+        seen = []
+        try:
+            refresh.VALUES_DIR, refresh.BACKUP_DIR = d / "values", d / "backup"
+            refresh.subprocess = types.SimpleNamespace(run=lambda *a, **k: None)      # 検査の出力に本物の差分を混ぜない
+            refresh.run_ingest = lambda plan: write_values(d / "values", sid, rec[:1]) == 1
+            refresh.regenerate = lambda: seen.append(ValueStore(d / "values").count(sid))
+            for args, code, left in (([], 1, 2), (["--accept-loss", "pdb"], 0, 1)):
+                for q in (d / "values").glob("*.jsonl"):
+                    q.unlink()
+                write_values(d / "values", sid, rec)
+                os.utime(d / "values" / f"{sid}.jsonl", (1_000_000_000, 1_000_000_000))
+                saved_plan, refresh.build_plan = refresh.build_plan, lambda targets: {"intl": [sid]}
+                try:
+                    with contextlib.redirect_stderr(io.StringIO()):
+                        rc = refresh.main(["--dataset", "pdb", "--no-gates", *args])
+                finally:
+                    refresh.build_plan = saved_plan
+                assert rc == code and ValueStore(d / "values").count(sid) == left, (args, rc)
+            assert seen == [2, 1], seen
+        finally:
+            for n, v in saved.items():
+                setattr(refresh, n, v)
+
+
+def test_sdbs_requests_are_shared() -> None:
+    """OECD の企業統計は、指標ごとに 1 本の URL を全系列で共有する（系列ごとに取ると 67 回＝1 時間 60 件の制限を超えて版が混ざる）。"""
+    from intlstats.ingest.intl import oecd_url
+    ss = [s for s in default_registry().series.values() if s.dataset == "sdbs"]
+    by = {}
+    for s in ss:
+        by.setdefault(s.measure, set()).add(oecd_url(s.accessor))
+        key = s.accessor["key"].split(".")
+        f = s.accessor["filter"]
+        assert key[2] == f["MEASURE"] and f["ACTIVITY"] in key[3].split("+") and f["SIZE_CLASS"] in key[4].split("+"), s.series_id
+    assert len(ss) == 67 and len(by) == 4 and all(len(u) == 1 for u in by.values()), {m: len(u) for m, u in by.items()}
+
+
 TESTS = (
     ("語彙の宣言（コーパス ID・国の粒度・国コードの形・国の一覧は必須）", test_vocabulary),
     ("登録簿を組で書いて読む・片方だけ変えると読まない・違反は書かない", test_registry_roundtrip),
@@ -483,6 +626,9 @@ TESTS = (
     ("サービスをまたぐ検査：STAN の日本の値＝統計参照DB の国民経済計算（値のファイルを読む）", test_stan_japan_matches_domestic_sna),
     ("取込の読み方（Eurostat は原文の文字列と印・OECD は指定した欄の印・OMB は決まらなければ止まる）", test_ingest_readers),
     ("実データ：宇宙の予算（どの国にも値・印と通貨コード・末尾の 0・見込みを採らない）", test_space_budget_data),
+    ("取込の前後の見張り（消失と全部 0 は戻して止める・一部だけの取得は戻す・認めた dataset だけ通す）", test_revision_guard),
+    ("定型更新が見張りを通る（止まったら 1・登録簿は戻した後の値から）", test_refresh_is_guarded),
+    ("OECD の企業統計の取得は指標ごとに 1 回", test_sdbs_requests_are_shared),
 )
 
 

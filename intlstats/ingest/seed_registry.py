@@ -153,6 +153,10 @@ def oecd_stan_series() -> list[Series]:
 
 
 def oecd_sdbs_series() -> list[Series]:
+    # 指標ごとに 1 本のキー（活動と規模は "+" で全部並べる）を全系列で共有する＝取得は 4 回（系列ごとだと 67 回＝OECD の 1 時間 60 件を
+    # 超えて、取れた系列と取れなかった系列の版が混ざる・B60）。系列の選び分けは filter
+    acts = "+".join(sorted({a for _slug, a, _t in SDBS_ACTIVITY}))
+    sizes = "+".join(sorted({z for _slug, z, _t in SDBS_SIZE}))
     out: list[Series] = []
     for meas, mcode, mttl, unit, tags, mnote in SDBS_MEASURE:
         for aslug, acode, attl in SDBS_ACTIVITY:
@@ -167,7 +171,7 @@ def oecd_sdbs_series() -> list[Series]:
                     stat_name="Structural business statistics by size class and economic activity (ISIC Rev. 4)", table_id="DF_SDBS_ISIC4",
                     table_title="SDBS Business statistics by size class and economic activity", policy_tags=tuple(tags),
                     accessor={"type": "oecd_sdmx", "dataflow": SDBS_DF, "startPeriod": "2000",
-                              "key": f"A..{mcode}.{acode}.{scode}.",
+                              "key": f"A..{mcode}.{acts}.{sizes}.",
                               "filter": {"MEASURE": mcode, "ACTIVITY": acode, "SIZE_CLASS": scode}},
                     first_period="2005", status="registered",
                     notes=(mnote + " " if mnote else "") + SDBS_NOTE + " " + INTL_NOTE))

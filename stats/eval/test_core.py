@@ -710,6 +710,42 @@ def main() -> int:
     mis = sorted(t for t, m in TYPE_TO_MODULE.items()
                  if (ty := getattr(importlib.import_module(f"stats.ingest.{m}"), "TYPES", None)) and t not in ty)
     chk(not mis, f"refresh の配線先の ingest が その type を扱う（食い違い {mis or 'なし'}）")
+    # 取込の前後の見張り（B60・振る舞いの細部は共有の部品を使う intlstats の test_core）：定型更新が見張りを通り、消失は取込前に戻して 1・
+    # 四半期速報は公表回（qe_edition.json）も一緒に戻る・寄与度が丸めで 0.0 になる更新では止まらない
+    import contextlib as _cl
+    import io as _io
+    import os as _os
+    import tempfile as _tf
+    import types as _ty
+    from pathlib import Path as _Path
+    from polyarchy_values.values import ValueRecord as _VR, write_values as _wv
+    from stats.ops import qe_update as _qe, refresh as _rf
+    _sid = next(s.series_id for s in reg.series.values() if s.dataset == "qe2020" and s.status == "registered" and not s.is_derived)
+    _keep = {n: getattr(_rf, n) for n in ("VALUES_DIR", "BACKUP_DIR", "run_ingest", "regenerate", "build_plan", "subprocess")}
+    _keep_qe = (_qe.EDITION_PATH, _qe.ensure_latest)
+    with _tf.TemporaryDirectory() as _t:
+        _v, _ed, _got = _Path(_t) / "values", _Path(_t) / "qe_edition.json", []
+        _rows = lambda vals: [_VR(_sid, f"2025Q{i}", "JP", x, "", "", "2026-01-01", {}) for i, x in enumerate(vals, 1)]
+        try:
+            _rf.VALUES_DIR, _rf.BACKUP_DIR, _rf.regenerate = _v, _Path(_t) / "backup", lambda: None
+            _rf.build_plan = lambda targets: {"esri": [_sid]}
+            _rf.subprocess = _ty.SimpleNamespace(run=lambda *a, **k: None)      # 検査の出力に本物の差分を混ぜない
+            _qe.EDITION_PATH = _ed
+            _qe.ensure_latest = lambda: bool(_ed.write_text("new"))
+            for _new in (("0.1", "0.0", "0.3"), ("0.1", "0.2")):          # 丸めの 0／1 期が消えた
+                _ed.write_text("old")
+                _wv(_v, _sid, _rows(("0.1", "0.2", "0.3")))
+                _os.utime(_v / f"{_sid}.jsonl", (1_000_000_000, 1_000_000_000))
+                _rf.run_ingest = lambda plan: _wv(_v, _sid, _rows(_new)) > 0
+                with _cl.redirect_stderr(_io.StringIO()):
+                    _rc = _rf.main(["--dataset", "qe2020", "--no-gates"])
+                _got.append((_rc, _ed.read_text(), [x.value for x in ValueStore(_v)._load(_sid).values()]))
+        finally:
+            for _n, _x in _keep.items():
+                setattr(_rf, _n, _x)
+            _qe.EDITION_PATH, _qe.ensure_latest = _keep_qe
+    chk(_got == [(0, "new", ["0.1", "0.0", "0.3"]), (1, "old", ["0.1", "0.2", "0.3"])],
+        f"B60 定型更新の見張り：丸めの 0 では止まらない・値が消えたら値と公表回を取込前に戻して 1（{_got if len(_got) < 2 or _got[1][0] != 1 else 'ok'}）")
     unsup = sorted(k for k, pr in build_probes(reg).items() if pr["kind"] == "unsupported")
     chk(not unsup, f"freshness の probe の網羅：unsupported を出さない（{unsup or 'なし'}）")
     # 原典の確認先（2026-11-09）：registered の全 accessor.type が「原票の URL を組み立てる」か「理由つきで出さない」の
