@@ -161,7 +161,7 @@ Chroma 経路はバッチ2 段4〔2026-08-28〕で全廃＝v5 データは S3 `d
 | ゲート | 基準 |
 |---|---|
 | `python -m stats.eval.mcp_smoke` | MCP 疎通・fail-closed（該当なしは found=false＋理由）・stdout クリーン |
-| `python -m stats.eval.exact_match` | **原典完全一致**（`stats/data/eval/*.jsonl`）＝正例・負例とも全件 PASS（評価セットは収録拡充とともに成長＝2026-12-06 時点 正例 326／負例 123。同日、国際機関・外国政府の系列の問を海外統計DB へ移した＝外した系列を引くと「ない」と返ることを負例で固定） |
+| `python -m stats.eval.exact_match` | **原典完全一致**（`stats/data/eval/*.jsonl`）＝正例・負例とも全件 PASS（評価セットは収録拡充とともに成長＝2026-12-20 時点 正例 329／負例 123。2026-12-06 に、国際機関・外国政府の系列の問を海外統計DB へ移した＝外した系列を引くと「ない」と返ることを負例で固定） |
 | `STATS_TEST_STRICT=1 python -m stats.eval.test_core` | 期間表記・レジストリ検証・ingest 純関数・取得元の型の配線の網羅・値ストアが値を抱え込まない（目録・一覧・検索の後に 0 件・抱える件数の上限）（ネットワーク不要）。値ストアに依存する検査は STRICT でスキップ 0（release.sh はこの形で呼ぶ） |
 | `python -m stats.eval.find_quality` | 発見層の到達率＝全問 PASS（2026-12-06 時点 230 問＝国際機関・外国政府の系列の問を海外統計DB へ移した後。下限は test_core が固定＝不退転） |
 

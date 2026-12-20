@@ -1724,7 +1724,8 @@ def roudou_emp_type_series() -> list[Series]:
             for meas, code, ttl in ROUDOU_EMP_TYPE]
 
 
-# F-7 社会保障費用統計（0004029986）：社会保障給付費の部門別推移 1964〜2023年度。
+# F-7 社会保障費用統計（0004050708＝令和6年度版）：社会保障給付費の部門別推移 1964〜2024年度。
+# ★年版ごとに e-Stat の表の番号が変わる（古い表は更新されない＝鮮度確認に出ない）。新しい年版は毎年 7〜8 月。
 SHAHO_SECTORS = [("total", "11", "合計"), ("medical", "12", "医療"), ("pension", "14", "年金"),
                  ("welfare_other", "15", "福祉その他"), ("long_term_care", "16", "福祉その他_介護対策（再掲）")]
 SHAHO_NOTE = ("社会保障費用統計（ILO 基準）時系列表 社会保障給付費の部門別推移。年度・億円。"
@@ -1740,15 +1741,20 @@ SHAHO_FIN = [("total", "合計", 7, "社会保障財源 合計"), ("contribution
              ("capital_income", "資産収入", 7, "資産収入"), ("other", "その他", 7, "その他（積立金からの受入等）")]
 
 
+# 公表元は定型の取得を 403 で弾く（2026-12-20）＝運営者がブラウザで保存した原本を `stats/data/cache/ipss/<保存した日>/` に置いて読む。
+# sha256 が一致するファイルだけを使う（取り違え・差し替えはエラー）。published_at＝公表元の Last-Modified。年版を上げるときは一緒に直す。
+SHAHO_FIN_SAVED = {"sha256": "73c7b573848786c93049fb29581ee88a963c159f1280489405a5096a0c920160", "published_at": "2026-07-29"}
+
+
 def shaho_financing_series() -> list[Series]:
-    url = "https://www.ipss.go.jp/ss-cost/j/fsss-R05/3/R05-14.xlsx"
+    url = "https://www.ipss.go.jp/ss-cost/j/fsss-R06/3/R06-14.xlsx"
     return [_s(series_id=f"ipss.shaho_fin.{meas}.total.fy", title=f"社会保障費用統計 第14表 {ttl}（ILO基準・年度・億円）",
-               org="ipss", org_name="国立社会保障・人口問題研究所", source_url="https://www.ipss.go.jp/ss-cost/j/fsss-R05/fsss_R05.html",
+               org="ipss", org_name="国立社会保障・人口問題研究所", source_url="https://www.ipss.go.jp/ss-cost/j/fsss-R06/fsss_R06.html",
                sector="財政", unit="億円", granularity="年度", freq="fy", dataset="shaho_fin", measure=meas, dims="total",
-               stat_name="社会保障費用統計", table_id="R05-14", table_title="第14表 社会保障財源（ILO基準）の項目別推移",
-               policy_tags=(TAG_SOC, TAG_FISCAL), period_converter="esri_year_fy", first_period="FY1951", edition="令和5（2023）年度",
-               accessor={"type": "ipss_xlsx", "url": url, "sheet": "R05-14", "col_header": hdr, "col_occurrence": 1, "header_row": hrow,
-                         "period_col": 2, "first_data_row": 10, "stop_at_blank": True},
+               stat_name="社会保障費用統計", table_id="R06-14", table_title="第14表 社会保障財源（ILO基準）の項目別推移",
+               policy_tags=(TAG_SOC, TAG_FISCAL), period_converter="esri_year_fy", first_period="FY1951", edition="令和6（2024）年度",
+               accessor={"type": "ipss_xlsx", "url": url, "sheet": "R06-14", "col_header": hdr, "col_occurrence": 1, "header_row": hrow,
+                         "period_col": 2, "first_data_row": 10, "stop_at_blank": True, "saved_original": SHAHO_FIN_SAVED},
                citation_template="国立社会保障・人口問題研究所「社会保障費用統計」第14表 社会保障財源（ILO基準）の項目別推移（{item}／{period}）取得 {retrieved_at}",
                notes="実績（決算ベース）。ILO 第18次社会保障費用調査の分類（他制度からの移転を除く）。公費負担＝国庫負担＋他の公費負担（地方公共団体の負担等）。"
                      "資産収入は公的年金等の運用実績で大きく変動する。その他は積立金からの受入等を含む（原表の注）。1951・1954・1957 年度の後は 1960 年度から毎年度。"
@@ -1757,12 +1763,12 @@ def shaho_financing_series() -> list[Series]:
 
 
 def shaho_series() -> list[Series]:
-    sid = "0004029986"
+    sid = "0004050708"
     return [_s(series_id=f"ipss.shaho.benefits.{slug}.fy",
                title=f"社会保障費用統計 社会保障給付費 {ttl}（年度）", org="ipss", org_name="国立社会保障・人口問題研究所",
                source_url=ESTAT_URL.format(sid=sid), sector="財政", unit="億円", granularity="年度", freq="fy",
                dataset="shaho", measure="benefits", dims=slug,
-               stat_name="社会保障費用統計", table_id=sid, table_title="時系列表 社会保障給付費の部門別推移 1964〜2023年度",
+               stat_name="社会保障費用統計", table_id=sid, table_title="時系列表 社会保障給付費の部門別推移 1964〜2024年度",
                policy_tags=(TAG_SOC, TAG_FISCAL), period_converter="estat_cpi_time", first_period="FY1964", status="registered",
                accessor={"type": "estat", "statsDataId": sid, "cdTab": "901", "cdCat01": code},
                citation_template=f"国立社会保障・人口問題研究所「社会保障費用統計」時系列表 社会保障給付費の部門別推移（e-Stat {sid}・" + "{item}／{period}）取得 {retrieved_at}",

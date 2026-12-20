@@ -3,6 +3,7 @@
 値ストアに依存する検査（数表の恒等式など）は代表系列の値が無いと SKIP を印字して数える。release.sh は
 STATS_TEST_STRICT=1 で呼ぶ＝スキップが 1 つでもあれば FAIL（データの復元漏れ・代表系列の改名で検査が黙って外れない）。
 """
+import hashlib
 import os
 
 from stats.core.periods import convert, matches_freq, parse
@@ -261,7 +262,7 @@ def main() -> int:
     if need("ipss.shaho_fin.total.total.fy"):
         def _sf(m, y):
             return _v(f"ipss.shaho_fin.{m}.total.fy", y)
-        bad = [y for y in ("FY1951", "FY1990", "FY2023")
+        bad = [y for y in ("FY1951", "FY1990", "FY2023", "FY2024")
                if abs(_sf("total", y) - _sf("contributions", y) - _sf("tax", y) - _sf("capital_income", y) - _sf("other", y)) > 2
                or abs(_sf("contributions", y) - _sf("contributions_insured", y) - _sf("contributions_employer", y)) > 1
                or abs(_sf("tax", y) - _sf("tax_state", y) - _sf("tax_other_public", y)) > 1]
@@ -427,9 +428,30 @@ def main() -> int:
                if abs((_v("soumu.roudou_emp.employees_ex_officers.total.q", q) or 0) - (_v("soumu.roudou_emp.regular.total.q", q) or 0) - (_v("soumu.roudou_emp.nonregular.total.q", q) or 0)) > 1.5]
         chk(not bad, f"F-6 労調：役員を除く雇用者＝正規＋非正規（万人の丸めで ±1）{bad}")
     if need("ipss.shaho.benefits.total.fy"):
-        bad = [y for y in ("FY2023", "FY2010", "FY1990")
+        bad = [y for y in ("FY2024", "FY2023", "FY2010", "FY1990")
                if abs((_v("ipss.shaho.benefits.total.fy", y) or 0) - sum(_v(f"ipss.shaho.benefits.{m}.fy", y) or 0 for m in ("medical", "pension", "welfare_other"))) > 1.5]
         chk(not bad, f"F-7 社会保障給付費：合計＝医療＋年金＋福祉その他（介護は再掲＝足さない）{bad}")
+    # 人が保存した原本（公表元が定型の取得を弾くファイル・2026-12-20）：sha256 が一致するものだけを読む＝取り違え・古い年版で代えない
+    import tempfile
+    from pathlib import Path
+    from stats.ingest import boj_file as _bf
+    _keep = _bf.CACHE_DIR
+    try:
+        with tempfile.TemporaryDirectory() as _td:
+            _bf.CACHE_DIR = Path(_td)
+            _d = Path(_td) / "ipss" / "2026-01-02"
+            _d.mkdir(parents=True)
+            (_d / "x.xlsx").write_bytes(b"abc")
+            _acc = {"url": "https://example.invalid/x.xlsx", "saved_original": {"sha256": hashlib.sha256(b"abc").hexdigest(), "published_at": "2026-01-01"}}
+            got = _bf.saved_original(_acc, "ipss")
+            try:
+                _bf.saved_original({**_acc, "saved_original": {"sha256": "0" * 64, "published_at": ""}}, "ipss")
+                refused = False
+            except _bf.BojSourceError:
+                refused = True
+    finally:
+        _bf.CACHE_DIR = _keep
+    chk(got[1:] == ("2026-01-02", "2026-01-01") and refused, "人が保存した原本：sha256 が一致するものだけを読む（違えばエラー）・取得日＝保存した日")
     chk("営業純益" in HOJIN_ANALYSIS_NOTES["value_added_identity"] and "相殺されて消える" in HOJIN_ANALYSIS_NOTES["value_added_identity"],
         "analysis_notes.value_added_identity＝営業純益＝営業利益−支払利息等（支払利息の二重計上を防ぐ・2026-08-24 利用側の実例）")
     from stats.core.dataset_notes import GAP_ANALYSIS_NOTES

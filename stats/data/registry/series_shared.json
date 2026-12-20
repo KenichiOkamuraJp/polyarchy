@@ -1947,7 +1947,7 @@
    "日本銀行「資金循環統計（２００８ＳＮＡベース）」（ff_dl_fof_fiscal-year_jp.csv・FOF_FFYS421L311・{item}／{period}）取得 {retrieved_at}",
    "内閣府「国民経済計算年次推計」付表(22) 固定資本ストックマトリックス（名目）（2024年度確報・2020年基準・2008SNA・{item}／{period}）取得 {retrieved_at}",
    "総務省「労働力調査」詳細集計 年齢階級，教育，雇用形態別雇用者数（e-Stat 0003006361・{item}／{period}）取得 {retrieved_at}",
-   "国立社会保障・人口問題研究所「社会保障費用統計」時系列表 社会保障給付費の部門別推移（e-Stat 0004029986・{item}／{period}）取得 {retrieved_at}",
+   "国立社会保障・人口問題研究所「社会保障費用統計」時系列表 社会保障給付費の部門別推移（e-Stat 0004050708・{item}／{period}）取得 {retrieved_at}",
    "国立社会保障・人口問題研究所「社会保障費用統計」第14表 社会保障財源（ILO基準）の項目別推移（{item}／{period}）取得 {retrieved_at}",
    "内閣府宇宙開発戦略推進事務局「宇宙関係予算」当初予算案における宇宙関係予算（府省別の表）（{item}／{period}）取得 {retrieved_at}",
    "内閣府宇宙開発戦略推進事務局「宇宙関係予算」当初予算案と前年度補正予算における宇宙関係予算（府省別の表）（{item}／{period}）取得 {retrieved_at}",
@@ -2220,7 +2220,7 @@
    "資金循環（年度・系列名称入り）",
    "付表(22) 固定資本ストックマトリックス（名目）",
    "年齢階級，教育，雇用形態別雇用者数(2002年1-3月期～)",
-   "時系列表 社会保障給付費の部門別推移 1964〜2023年度",
+   "時系列表 社会保障給付費の部門別推移 1964〜2024年度",
    "第14表 社会保障財源（ILO基準）の項目別推移",
    "当初予算案における宇宙関係予算（府省別の表）",
    "当初予算案と前年度補正予算における宇宙関係予算（府省別の表）",
@@ -2309,8 +2309,8 @@
    "https://www.mof.go.jp/policy/budget/report/public_finance_fact_sheet/index.html",
    "https://www.soumu.go.jp/iken/kokaikei/index.html",
    "https://www.e-stat.go.jp/dbview?sid=0003006361",
-   "https://www.e-stat.go.jp/dbview?sid=0004029986",
-   "https://www.ipss.go.jp/ss-cost/j/fsss-R05/fsss_R05.html",
+   "https://www.e-stat.go.jp/dbview?sid=0004050708",
+   "https://www.ipss.go.jp/ss-cost/j/fsss-R06/fsss_R06.html",
    "https://www8.cao.go.jp/space/budget/yosan.html"
   ]
  }
