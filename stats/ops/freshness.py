@@ -4,7 +4,8 @@ freshness＝取得元に新しいデータが出たかの**存否確認**（読�
 設計＝docs/運用設計.md §2.2。公開ページの「値は月次で更新」を守るための一次情報を出す。
 - ファイル系（ESRI・日銀・社人研・財務省・総務省 等）＝HTTP HEAD の `Last-Modified`/`ETag` を
   前回値（stats/data/cache/freshness.json・git 外）と比較＝「原本が更新された可能性」を検知。
-- API 系＝e-Stat：getMetaInfo の TIME 最大コードを収録 last_period と比較（要 ESTAT_APP_ID）。
+- API 系＝e-Stat：getMetaInfo の TIME 最大コードを収録 last_period と比較（要 ESTAT_APP_ID）。年版ごとに表の番号が変わる統計は、
+  古い表を見ても新しい年版が出ない＝表の一覧から新しい年版の表も探す（`stats.ops.estat_edition`・B61）。
   （国際機関・外国政府の取得元の探り方は海外統計DB の `intlstats/ops/freshness.py`＝2026-12-06 に統計参照DB から外した）
 - 判定は保守的：分からないものは changed=None で正直に返す。行の status＝ok／error（probe 失敗・解析失敗・
   unsupported）／config_missing（e-Stat の appId なし）／excluded（EXCLUDED_TYPES＝理由つきで自動確認の対象外）。
@@ -24,6 +25,7 @@ freshness＝取得元に新しいデータが出たかの**存否確認**（読�
 終了コード：0=変化なし／1=更新あり（取込待ちを含む）／2=probe 失敗あり（更新ありが混在すれば 1 を優先）。
 次の一手＝差分更新（設計 §4b）：該当 `python -m stats.ingest.<module> --all` → ゲート 3 本 → コミット。
 """
+import functools
 from collections import defaultdict
 from datetime import datetime
 from typing import Optional
@@ -47,6 +49,7 @@ STATELESS_KINDS = ("qe", "mitoshi", "soumu_next")
 # refresh.TYPE_TO_MODULE と build_probes の両方に配線する（test_core が網羅を検査する＝取得元を足して配線を忘れると落ちる）。
 EXCLUDED_TYPES = {
     "pdf_hakusho_sme": "中小企業白書の PDF は私用領域の文字の写像が年版で変わり得る＝年版ごとに手で確かめて取り込む",
+    "ipss_xlsx": "社人研のサイトは定型の取得を 403 で弾く（2026-12-20）。将来推計人口は約 5 年ごとの推計で、新しい推計は別の URL になる＝人がブラウザで見る",
 }
 
 
@@ -82,6 +85,7 @@ def get_json(url: str) -> Optional[dict]:
 def build_probes(registry: Registry) -> dict:
     """{dataset_key: {"kind": "head"|"estat"|"qe"|"soumu_next"|…, ...}} を系列から導出。"""
     from stats.ingest import boj_flat, esri, mof, mof_zaisei, soumu_hakusho
+    from stats.ops import estat_edition
     probes: dict = {}
     for s in registry.series.values():
         if s.is_derived or s.status in ("planned",):
@@ -105,7 +109,7 @@ def build_probes(registry: Registry) -> dict:
         elif t == "cao_gap_xlsx":
             # 内閣府 GDPギャップ＝ファイル名が QE 公表回に連動して変わる＝索引から発見した最新ファイル名を signal に（第 9 弾 段 4）
             p["kind"] = "cao_gap"
-        elif t in ("boj_file", "ipss_xlsx"):
+        elif t == "boj_file":
             p["kind"] = "head"; p["urls"].add(str(a.get("url", "")))
         elif t == "boj_mtshtml":
             from stats.ingest.boj_mtshtml import BASE as MTS_BASE
@@ -153,8 +157,7 @@ def build_probes(registry: Registry) -> dict:
                 p["urls"].add(u)
         elif t == "estat":
             p["kind"] = "estat"
-            ids = {str(a.get("statsDataId", ""))} | {str(x.get("statsDataId", "")) for x in (a.get("parts") or [])}
-            p.setdefault("statsDataIds", set()).update(x for x in ids if x)
+            p.setdefault("statsDataIds", set()).update(estat_edition.ids_of(a))
         elif t == "soumu_hakusho":
             p["kind"] = "soumu_next"
         elif t in EXCLUDED_TYPES:
@@ -165,6 +168,13 @@ def build_probes(registry: Registry) -> dict:
 
 
 stored_last_period = _frame.stored_last_period   # dataset の収録の最終期と、値の retrieved_at の最大
+
+
+@functools.lru_cache(maxsize=None)
+def _estat_tables(stats_code: str) -> list[dict]:
+    """e-Stat の表の一覧（1 回の確認の中で同じ統計を 2 度取らない）。"""
+    from stats.ops import estat_edition
+    return estat_edition.tables_of(stats_code)
 
 
 # ── 各 probe の実行 ──────────────────────────────────────────────────────────
@@ -246,15 +256,17 @@ def run_probe(key: str, p: dict, state: dict) -> dict:
             _fail(row, f"probe 失敗: {e}")
     elif p["kind"] == "estat":
         from stats.ingest.estat import BASE, load_app_id
+        from stats.ops import estat_edition
         try:
             app_id = load_app_id()
         except Exception as e:  # noqa: BLE001
             _fail(row, f"ESTAT_APP_ID なし（{e}）", status="config_missing")
             return row
-        latest = ""
+        latest, held = "", []
         for sid in sorted(p.get("statsDataIds", set())):
             d = get_json(f"{BASE}getMetaInfo?appId={app_id}&statsDataId={sid}")
             try:
+                held.append(d["GET_META_INFO"]["METADATA_INF"]["TABLE_INF"])
                 objs = d["GET_META_INFO"]["METADATA_INF"]["CLASS_INF"]["CLASS_OBJ"]
                 tobj = next(o for o in objs if o.get("@id") == "time")
                 cls = tobj["CLASS"] if isinstance(tobj["CLASS"], list) else [tobj["CLASS"]]
@@ -263,10 +275,23 @@ def run_probe(key: str, p: dict, state: dict) -> dict:
                 _fail(row, f"getMetaInfo 解析失敗（statsDataId={sid}）")
         row["signal"] = f"最新 time コード {latest}" if latest else ""
         if latest:
-            row["changed"] = prev.get("signal") != row["signal"] if prev.get("signal") else None
-            state[key] = {"signal": row["signal"], "checked_at": datetime.now().isoformat(timespec="seconds")}
+            # 収録する表を替えた直後は、前回の signal が別の表のもの＝差分にしない（取込済みなのに取込待ちに残る）
+            ids = sorted(p.get("statsDataIds", set()))
+            managed = (p["org"], p["dataset"]) in estat_edition.MANAGED
+            switched = prev.get("ids", None if managed else ids) != ids
+            row["changed"] = prev.get("signal") != row["signal"] if prev.get("signal") and not switched else None
+            state[key] = {"signal": row["signal"], "ids": ids, "checked_at": datetime.now().isoformat(timespec="seconds")}
             if row["changed"] is None:
-                row["note"] = "初回記録（次回から差分判定）"
+                row["note"] = (row["note"] + " " if row["note"] else "") + "初回記録（次回から差分判定）"
+        try:
+            hits = estat_edition.find_newer(held, estat_edition.registered_ids(default_registry()), _estat_tables)
+        except Exception as e:  # noqa: BLE001
+            _fail(row, f"新しい年版の確認に失敗: {type(e).__name__}")   # 例外の文は出さない（URL に appId が入る）
+        else:
+            if hits:
+                row["changed"] = True
+                row["note"] = ("新しい年版 " + "・".join(f"{t['@id']}（{t['STATISTICS_NAME']}）" for t in hits)
+                               + ("＝refresh が切り替える" if (p["org"], p["dataset"]) in estat_edition.MANAGED else "＝seed_registry の表の番号を人が替える"))
     elif p["kind"] == "soumu_next":
         from stats.ingest.soumu_hakusho import BASE, EDITIONS
         prefix, year = EDITIONS[0]
@@ -293,6 +318,7 @@ def check(only: str = "") -> list[dict]:
     """全 dataset を probe して rows を返す（state 保存込み）。`stats.ops.refresh` からも使う。枠は共有ライブラリ。"""
     registry = default_registry()
     store = ValueStore()
+    _estat_tables.cache_clear()
     return _frame.check(registry, store, build_probes(registry), run_probe, state_path=STATE_PATH,
                         stateless_kinds=STATELESS_KINDS, only=only, last_period_cache=stored_last_period_cache)
 

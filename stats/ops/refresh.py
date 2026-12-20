@@ -179,6 +179,24 @@ def main(argv=None) -> int:
         if qe_update.ensure_latest():
             print("── QE 公表回を更新（qe_edition.json → レジストリ再生成）", file=sys.stderr)
 
+    # 年版ごとに表の番号が変わる e-Stat の統計＝先に新しい年版へ切り替えないと、再取込しても古い年版のまま（B61）
+    from stats.ops import estat_edition
+    managed = [t for t in targets if t in estat_edition.MANAGED] if not a.dry_run else []
+    switched = []
+    for org, ds in managed:
+        path = estat_edition.path_of(ds)
+        tied[(org, ds)] = {path: path.read_bytes()}   # 値を戻すときは年版も戻す
+        try:
+            if (doc := estat_edition.ensure_latest(org, ds)):
+                switched.append(f"{ds}＝{doc['statsDataId']}（{doc['statistics_name']}）")
+        except Exception as e:  # noqa: BLE001 — 切り替えられなければ今の年版のまま続け、失敗として終わる
+            log.warning("%s: 年版の確認・切り替えに失敗: %s", ds, e if isinstance(e, estat_edition.EditionError) else type(e).__name__)
+            probe_failed = True
+    if switched:
+        from stats.ingest.seed_registry import main as seed_main
+        seed_main()
+        print("── e-Stat の年版を更新（レジストリ再生成）: " + "・".join(switched), file=sys.stderr)
+
     plan = build_plan(targets)
     print("── 更新計画", file=sys.stderr)
     for org, ds in targets:

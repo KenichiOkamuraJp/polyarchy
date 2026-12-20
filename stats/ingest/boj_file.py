@@ -6,22 +6,18 @@
 - 値は ESRI と同じ規則＝**セルの表示書式の桁で四捨五入した文字列**（gap.xlsx は '0.00_' ＝小数2桁。日銀サイトの表示に一致）。
 - accessor: {"type": "boj_file", "url": "...gap.xlsx", "sheet": "data1", "col_header": "需給ギャップ", "header_row": 2, "first_data_row": 6}
   （stop_at_blank＝データの後の最初の空行で読み終える＝下に注記が続く表）
-- 原本は stats/data/cache/boj/<取得日>/（社人研は cache/ipss/）。
-- accessor.saved_original＝公表元が定型の取得を弾くファイル（403）。人がブラウザで保存して cache/ipss/<保存した日>/ に置いた原本のうち、
-  sha256 が一致するものだけを読む（取りに行かない・無ければエラー＝古い年版で代えない）。値の retrieved_at は保存した日。
+- 原本は stats/data/cache/boj/<取得日>/。
 
 実行（リポジトリ root）：  python -m stats.ingest.boj_file --all
 """
 from __future__ import annotations
 
-import hashlib
 import sys
 from pathlib import Path
 from typing import Optional
 
 from polyarchy_common.logsetup import configure_quiet_logging, get_logger
 
-from stats.core.paths import CACHE_DIR
 from stats.core.periods import convert, matches_freq
 from stats.core.registry import Series
 from stats.core.values import ValueRecord
@@ -36,27 +32,13 @@ class BojSourceError(SourceError):
     pass
 
 
-def saved_original(acc: dict, kind: str) -> tuple[Path, str, str]:
-    """人が保存した原本 → (置き場, 保存した日, 公表日)。sha256 が一致するファイルが無ければエラー。"""
-    want, name = acc["saved_original"], Path(acc["url"]).name
-    for p in sorted((CACHE_DIR / kind).glob(f"????-??-??/{name}"), reverse=True):
-        if hashlib.sha256(p.read_bytes()).hexdigest() == want["sha256"]:
-            return p, p.parent.name, want["published_at"]
-    raise BojSourceError(f"保存した原本が無い（または sha256 が違う）: {name}＝{acc['url']} をブラウザで保存し、"
-                         f"stats/data/cache/{kind}/<保存した日 YYYY-MM-DD>/{name} に置く（この URL は定型の取得では取れない）")
-
-
 def ingest_series(s: Series, *, dry_run: bool = False, day: Optional[str] = None) -> int:
     import openpyxl
     day = day or today()
     acc = s.accessor
     if acc.get("type") not in TYPES:
         raise ValueError(f"{s.series_id}: accessor.type={acc.get('type')} は boj_file/ipss_xlsx の対象外")
-    kind = "ipss" if acc.get("type") == "ipss_xlsx" else "boj"
-    if acc.get("saved_original"):
-        cp, day, published = saved_original(acc, kind)
-    else:
-        cp, published = fetch(acc["url"], day=day, kind=kind)
+    cp, published = fetch(acc["url"], day=day, kind="ipss" if acc.get("type") == "ipss_xlsx" else "boj")
     wb = openpyxl.load_workbook(cp, data_only=True)
     sheet = acc.get("sheet") or wb.sheetnames[0]
     if sheet not in wb.sheetnames:

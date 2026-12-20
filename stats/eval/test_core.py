@@ -3,7 +3,6 @@
 値ストアに依存する検査（数表の恒等式など）は代表系列の値が無いと SKIP を印字して数える。release.sh は
 STATS_TEST_STRICT=1 で呼ぶ＝スキップが 1 つでもあれば FAIL（データの復元漏れ・代表系列の改名で検査が黙って外れない）。
 """
-import hashlib
 import os
 
 from stats.core.periods import convert, matches_freq, parse
@@ -431,27 +430,25 @@ def main() -> int:
         bad = [y for y in ("FY2024", "FY2023", "FY2010", "FY1990")
                if abs((_v("ipss.shaho.benefits.total.fy", y) or 0) - sum(_v(f"ipss.shaho.benefits.{m}.fy", y) or 0 for m in ("medical", "pension", "welfare_other"))) > 1.5]
         chk(not bad, f"F-7 社会保障給付費：合計＝医療＋年金＋福祉その他（介護は再掲＝足さない）{bad}")
-    # 人が保存した原本（公表元が定型の取得を弾くファイル・2026-12-20）：sha256 が一致するものだけを読む＝取り違え・古い年版で代えない
-    import tempfile
-    from pathlib import Path
-    from stats.ingest import boj_file as _bf
-    _keep = _bf.CACHE_DIR
-    try:
-        with tempfile.TemporaryDirectory() as _td:
-            _bf.CACHE_DIR = Path(_td)
-            _d = Path(_td) / "ipss" / "2026-01-02"
-            _d.mkdir(parents=True)
-            (_d / "x.xlsx").write_bytes(b"abc")
-            _acc = {"url": "https://example.invalid/x.xlsx", "saved_original": {"sha256": hashlib.sha256(b"abc").hexdigest(), "published_at": "2026-01-01"}}
-            got = _bf.saved_original(_acc, "ipss")
-            try:
-                _bf.saved_original({**_acc, "saved_original": {"sha256": "0" * 64, "published_at": ""}}, "ipss")
-                refused = False
-            except _bf.BojSourceError:
-                refused = True
-    finally:
-        _bf.CACHE_DIR = _keep
-    chk(got[1:] == ("2026-01-02", "2026-01-01") and refused, "人が保存した原本：sha256 が一致するものだけを読む（違えばエラー）・取得日＝保存した日")
+    # 年版ごとに表の番号が変わる e-Stat の統計（B61・2026-12-20）＝新しい年版の見つけ方（通信なし・表題は e-Stat の実物）
+    from stats.ops import estat_edition as _ee
+    def _tb(i, name, title):
+        return {"@id": i, "STATISTICS_NAME": name, "TITLE": {"@no": "4", "$": title}}
+    _t8 = "時系列表 社会保障給付費の部門別推移 {}年度－金額，構成割合（時系列表第8表～第11表）"
+    _r5, _r6, _old6 = (_tb("5", "社会保障費用統計 令和5年度社会保障費用統計", _t8.format("1964～2023")),
+                       _tb("6", "社会保障費用統計 令和6年度社会保障費用統計", _t8.format("1964～2024")),
+                       _tb("60", "社会保障費用統計 令和6年度社会保障費用統計", _t8.format("1950～1963")))
+    _all = [_r5, _r6, _old6, _tb("61", "社会保障費用統計 令和6年度社会保障費用統計", "時系列表 機能別社会保障給付費の推移－金額（時系列表第13表）")]
+    chk([x["@id"] for x in _ee.newer([_r5], _all, {"5"})] == ["6"] and _ee.newer([_r6], _all, {"6"}) == [] and _ee.newer([_r5], _all, {"5", "6"}) == [],
+        "B61 e-Stat の新しい年版：同じ表の新しい版だけを見つける（期間の始まりが違う表・別の表・登録済みの表は拾わない）")
+    chk((_ee.edition_of("令和元年度"), _ee.edition_of("平成２年国勢調査基準"), _ee.edition_of("2025年基準消費者物価指数"), _ee.edition_of("人口（2015年～2020年）"),
+         _ee.edition_of("労働力調査 基本集計 月次")) == (2019, 1990, 2025, 2020, 0), "B61 版の読み方：元号・全角・西暦・期間の終わり・年が無ければ 0（対象外）")
+    _ax = {"tab": {"901": "金額"}, "cat01": {"1": "合計", "6": "公費負担_国庫負担"}}
+    chk(_ee.same_codes(_ax, _ax, [{"type": "estat", "cdTab": "901", "cdCat01": "6"}]) == []
+        and len(_ee.same_codes(_ax, {**_ax, "cat01": {"1": "合計", "6": "資産収入"}}, [{"cdTab": "901", "cdCat01": "6"}])) == 1,
+        "B61 切り替えの条件：使っている分類のコードの名前が新旧で同じ（違えば止まる）")
+    chk(all({i for s in reg.series.values() if (s.org, s.dataset) == k for i in _ee.ids_of(s.accessor)} == {_ee.current(k[1])["statsDataId"]} for k in _ee.MANAGED),
+        "B61 登録簿の表の番号＝edition_<dataset>.json")
     chk("営業純益" in HOJIN_ANALYSIS_NOTES["value_added_identity"] and "相殺されて消える" in HOJIN_ANALYSIS_NOTES["value_added_identity"],
         "analysis_notes.value_added_identity＝営業純益＝営業利益−支払利息等（支払利息の二重計上を防ぐ・2026-08-24 利用側の実例）")
     from stats.core.dataset_notes import GAP_ANALYSIS_NOTES
