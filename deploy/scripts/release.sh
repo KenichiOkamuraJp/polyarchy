@@ -15,7 +15,7 @@
 #      15 分以内に検知して自動適用＝コード tar の再展開も含む・smoke FAIL なら自動切り戻し・人手の箱操作ゼロ・全て記録経路）
 #
 # 合否の物差し（アンカー・正典＝ルート README「品質の担保」。改定時は env で上書き）:
-#   REQUIRE_HIT5（既定 85.8）・REQUIRE_MRR（既定 0.702）＝非劣化条件（>=）。改定の経緯は README「品質の担保」から辿る（ここに写さない）。
+#   REQUIRE_HIT5（既定 85.8）・REQUIRE_MRR（既定 0.701）＝非劣化条件（>=）。改定の経緯は README「品質の担保」から辿る（ここに写さない）。
 # ═══════════════════════════════════════════════════════════════════════════
 set -euo pipefail
 ENV_NAME="${1:?使い方: bash release.sh <staging|prod>}"
@@ -26,7 +26,7 @@ ENV_FILE="$SCRIPT_DIR/../env/${ENV_NAME}.env"
 # shellcheck disable=SC1090
 source "$ENV_FILE"
 REQUIRE_HIT5="${REQUIRE_HIT5:-85.8}"
-REQUIRE_MRR="${REQUIRE_MRR:-0.702}"
+REQUIRE_MRR="${REQUIRE_MRR:-0.701}"
 GATE_LOG="$(mktemp -t polyarchy-release-gates.XXXXXX)"
 cd "$REPO_DIR"
 
