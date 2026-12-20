@@ -35,6 +35,7 @@ from polyarchy_common.capture import append_record
 from polyarchy_common.logsetup import configure_quiet_logging, get_logger, guard_stdout_for_stdio
 from polyarchy_common.mcp_http import run_session, serve_streamable_http
 
+from polyarchy_values.periods import periods_overlap
 from polyarchy_values.service import ValueService
 
 from intlstats.core.paths import QUERY_LOG_PATH
@@ -99,12 +100,26 @@ class IntlStatsService(ValueService):
             return f"region（国）は必須＝ISO 3166-1 の 3 文字。この系列の提供地域: {list(s.region_codes)}"
         return None
 
+    @staticmethod
+    def _withheld_text(region: str, w: dict) -> str:
+        when = f"（期 {w['periods']}）" if w.get("periods") else ""
+        return (f"region={region} の値{when}は保留しています（{w['checked']} に確認）。{w['reason']}"
+                "ほかの系列・ほかの国・ほかの期の値で埋めず、原典で確認してください。")
+
+    def withheld_hint(self, s, region: str, lo, hi) -> Optional[str]:
+        # ほかの期には値がある国でも、保留した期を引いたら「範囲の外」ではなく理由を返す（期を限っていない宣言は no_region_values_hint だけ）
+        w = (s.accessor.get("withheld") or {}).get(region)
+        return self._withheld_text(region, w) if w and w.get("periods") and periods_overlap(w["periods"], lo, hi) else None
+
+    def period_note(self, s, region: str, lo, hi) -> Optional[str]:
+        n = (s.accessor.get("period_notes") or {}).get(region)
+        return n["note"] if n and periods_overlap(n["periods"], lo, hi) else None
+
     def no_region_values_hint(self, s, region: str) -> Optional[str]:
         # 取得元の明らかな誤りとして取り込んでいない国（宣言＝ingest/seed_registry.py）。「取得元に無い」とは言わない
         w = (s.accessor.get("withheld") or {}).get(region)
         if w:
-            return (f"region={region} の値は保留しています（{w['checked']} に確認）。{w['reason']}"
-                    "ほかの系列・ほかの国の値で埋めず、原典で確認してください。")
+            return self._withheld_text(region, w)
         if s.accessor.get("type") == "oecd_sdmx":   # 秘匿の行は取り込まない（ingest/intl.py の OBS_STATUS_MISSING）＝「収録なし」と言い切らない
             return f"region={region} の値は、取得元に収録されていないか、秘匿とされています（提供地域: {list(s.region_codes)}）"
         return None

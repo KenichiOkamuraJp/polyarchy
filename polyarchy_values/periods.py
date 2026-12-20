@@ -67,6 +67,15 @@ def parse(text: str) -> Optional[Period]:
     return None
 
 
+def periods_overlap(span: str, lo: Period, hi: Period) -> bool:
+    """宣言した期の範囲（"開始..終了"・両端を含む）が lo〜hi と重なるか。宣言の表記が読めなければ例外（黙って外さない）。"""
+    a, _, b = span.partition("..")
+    start, end = parse(a), parse(b)
+    if start is None or end is None:
+        raise ValueError(f"期の範囲の表記が読めない: {span!r}")
+    return start.sort_key() <= hi.sort_key() and lo.sort_key() <= end.sort_key()
+
+
 def matches_freq(period_text: str, freq: str) -> bool:
     """利用者の period 表記が系列の freq と一致するか（irr は暦年表記を受ける）。"""
     p = parse(period_text)

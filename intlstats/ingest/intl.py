@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Optional
 
 from polyarchy_common.logsetup import configure_quiet_logging, get_logger
+from polyarchy_values.periods import parse, periods_overlap
 
 from intlstats.core.registry import Series
 from intlstats.core.values import ValueRecord
@@ -130,10 +131,10 @@ def oecd_select(s: Series, rows: list[dict]) -> list[tuple[dict, str]]:
     """CSV の行から、その系列が採る行と状態の印を選ぶ＝[(行, status)…]（国・filter・数値の判定。取込と鮮度確認が同じ選び方を使う）。
     「値が無い」の印（OBS_STATUS_MISSING）の行は、値の欄に 0 があっても採らない。
     accessor の zero_is_missing＝この表では、値が 0 なら「値が無い」意味になる印（0 でない値は印つきで採る）。
-    accessor の withheld＝取得元の明らかな誤りとして採らない値（国 → その値・理由・確かめた日）。宣言した値だけを飛ばす
+    accessor の withheld＝取得元の明らかな誤りとして採らない値（国 → その値・理由・確かめた日・期の範囲〔無ければ全部の期〕）。宣言した値だけを飛ばす
     ＝取得元が直せば、新しい値は自動で入る（B60）。"""
     a = s.accessor
-    withheld = {c: float(w["value"]) for c, w in (a.get("withheld") or {}).items()}
+    withheld = {c: (float(w["value"]), w.get("periods")) for c, w in (a.get("withheld") or {}).items()}
     filt: dict = a.get("filter", {})
     flag_cols = a.get("flag_columns") or ["OBS_STATUS"]
     zero_missing = set(a.get("zero_is_missing") or [])
@@ -148,8 +149,11 @@ def oecd_select(s: Series, rows: list[dict]) -> list[tuple[dict, str]]:
         codes = {(r.get(c, "") or "").strip() for c in flag_cols}
         if codes & OBS_STATUS_MISSING or (codes & zero_missing and float(r["OBS_VALUE"]) == 0):
             continue
-        if r["REF_AREA"] in withheld and float(r["OBS_VALUE"]) == withheld[r["REF_AREA"]]:
-            continue
+        value, periods = withheld.get(r["REF_AREA"], (None, None))
+        if float(r["OBS_VALUE"]) == value:
+            p = parse(r["TIME_PERIOD"]) if periods else None
+            if not periods or (p is not None and periods_overlap(periods, p, p)):
+                continue
         flags = [f for f in (_obs_status(r.get(c, "")) for c in flag_cols) if f]
         out.append((r, "／".join(dict.fromkeys(flags))))
     return out

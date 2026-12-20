@@ -114,8 +114,8 @@ SDBS_NOTE = ("OECD Structural business statistics（ISIC Rev.4・従業者規模
 
 # 取得元に存在しない組合せ（SDMX が 404 NoResultsFound）＝登録しない（unknown_series が正しい応答）。取込で判明したものを列挙（2026-08-22 実測）。
 # 要素費用表示の付加価値（VAFC＝主に欧州）は「全活動（_T）」を出す国が無い（_T を出す 9 か国はいずれも基本価格表示 VALU）。
-# ただし total-emp10_19 だけは値がある（9 値）ので一律には外さない。
-SDBS_EMPTY_CELLS = {("value_added_factor_cost", "total", sz) for sz in ("allsize", "emp1_9", "emp20_49", "emp50_249", "emp250plus")}
+# total-emp10_19 は 404 にはならないが、入っているのはトルコの誤った 0（2000〜2008 年の 9 値・下の SDBS_WITHHELD と同じ理由）だけ＝同じく登録しない（B60）。
+SDBS_EMPTY_CELLS = {("value_added_factor_cost", "total", sz) for sz in ("allsize", "emp1_9", "emp10_19", "emp20_49", "emp50_249", "emp250plus")}
 
 
 # ---------------------------------------------------------------- 段 D-(1)（2026-08-23）：OECD STAN 業種別（付加価値・雇用者報酬・雇用）
@@ -155,19 +155,50 @@ def oecd_stan_series() -> list[Series]:
 # この表で、値が 0 なら「値が無い」意味になる印（B60・運営者の決定 2026-12-20）＝U（Low reliability）。2026-12-20 の版では U の 41 値が全部 0 で、
 # 前後の年と桁が違う（フランスの製造業の企業数 2007 年 233,848 → 2008 年 0 → 2009 年 207,040）。0 でない U の値は印つきで採る
 SDBS_ZERO_IS_MISSING = ["U"]
-# 取得元の明らかな誤りとして取り込まない値（B60・運営者の決定 2026-12-20）＝(measure, 活動) → 国 → その値・理由・確かめた日。
+# 取得元の明らかな誤りとして取り込まない値（B60・運営者の決定 2026-12-20）＝[((measure, 活動の一覧, 規模の一覧〔空＝全部〕), 国, 宣言)…]。
+# 宣言＝その値・確かめた日・理由・期の範囲（periods。無ければ全部の期＝国の値が全部誤りのときだけ）。理由は利用者に返る＝値を書かない。
 # 足すのは、誤りだと原典の中で示せるものだけ（「大きく動いた」は理由にならない）。足す・外すは運営者が決めて test_core の検査も直す。
 # 取得元が直すと新しい値は自動で入る＝そのときは宣言を外す
-SDBS_WITHHELD = {
-    ("enterprises", "bizecon_exfin"): {"NZL": {
+_TUR_0 = ("取得元（OECD）は、この国のこの期間について 10〜19 人の区分だけを 0 と載せ、ほかの規模区分は載せていない。"
+          "国の統計書では 2000 年の製造業に 10〜24 人の事業所があるので、本当の 0 ではないと見て取り込んでいない。")
+_MLT_0 = ("取得元（OECD）は、この国の製造業の 250 人以上の区分を、この期間だけ補完値の印を付けて 0 と載せている。"
+          "その後の年にはこの規模の企業があり、規模区分の和も規模計と合わないので、本当の 0 ではないと見て取り込んでいない。")
+SDBS_WITHHELD = [
+    (("enterprises", ("bizecon_exfin",), ()), "NZL", {
         "value": "0", "checked": "2026-12-20",
         "reason": ("取得元（OECD）は、この国の事業部門計の企業数を 2000〜2024 年の全部の年・全部の規模で 0 社と載せている。"
-                   "同じ表の製造業と全産業計には企業があるので、取得元の誤りと見て取り込んでいない。")}},
-}
+                   "同じ表の製造業と全産業計には企業があるので、取得元の誤りと見て取り込んでいない。")}),
+    (("enterprises", ("total",), ("allsize",)), "COL", {
+        "value": "0", "checked": "2026-12-20", "periods": "2016..2016",
+        "reason": ("取得元（OECD）は、この国の全産業・全規模の企業数を 0 社と載せている（この国の値はこの 1 つだけ）。"
+                   "国に企業が 1 つも無いことになるので、取得元の誤りと見て取り込んでいない。")}),
+    (("enterprises", ("total", "bizecon_exfin", "mfg"), ("emp250plus",)), "JPN", {
+        "value": "0", "checked": "2026-12-20", "periods": "2011..2011",
+        "reason": ("取得元（OECD）は、日本の 250 人以上の企業数を 2011 年だけ 0 社と載せている。50〜249 人までの区分の和が規模計と一致するので、"
+                   "250 人以上の企業は 50〜249 人の区分に含まれていると見られる（OECD の説明は確認できていない）。")}),
+    (("enterprises", ("mfg",), ("emp250plus",)), "MLT", {"value": "0", "checked": "2026-12-20", "periods": "2008..2020", "reason": _MLT_0}),
+    (("persons_employed", ("mfg",), ("emp250plus",)), "MLT", {"value": "0", "checked": "2026-12-20", "periods": "2008..2020", "reason": _MLT_0}),
+    (("value_added_factor_cost", ("mfg",), ("emp250plus",)), "MLT", {"value": "0", "checked": "2026-12-20", "periods": "2008..2020", "reason": _MLT_0}),
+    (("enterprises", ("total",), ("emp10_19",)), "TUR", {"value": "0", "checked": "2026-12-20", "periods": "2000..2001", "reason": _TUR_0}),
+    (("persons_employed", ("total", "bizecon_exfin", "mfg"), ("emp10_19",)), "TUR", {"value": "0", "checked": "2026-12-20", "periods": "2000..2001", "reason": _TUR_0}),
+    (("value_added_factor_cost", ("mfg",), ("emp10_19",)), "TUR", {"value": "0", "checked": "2026-12-20", "periods": "2000..2008", "reason": _TUR_0}),
+]
+# 値は取得元のまま返すが、区分の中身がほかの年と違う期＝値と一緒に読み方を返す（B60・運営者の決定 2026-12-20）
+SDBS_PERIOD_NOTES = [
+    (("enterprises", ("total", "bizecon_exfin", "mfg"), ("emp50_249",)), "JPN", {
+        "periods": "2011..2011", "checked": "2026-12-20",
+        "note": ("日本の 2011 年の 50〜249 人の区分は、250 人以上の企業を含むと見られる（この区分までの和が規模計と一致し、250 人以上は取得元で 0 社。"
+                 "OECD の説明は確認できていない）。50 人以上の合計として読み、2016 年・2021 年の同じ区分と並べて増減を読まない。")}),
+]
+
+
+def _sdbs_declared(table: list, meas: str, activity: str, size: str) -> dict:
+    """宣言の一覧から、その系列に効くもの（国 → 宣言）を選ぶ。"""
+    return {c: d for (m, acts, sizes), c, d in table if m == meas and activity in acts and (not sizes or size in sizes)}
 
 
 def oecd_sdbs_series() -> list[Series]:
-    # 指標ごとに 1 本のキー（活動と規模は "+" で全部並べる）を全系列で共有する＝取得は 4 回（系列ごとだと 67 回＝OECD の 1 時間 60 件を
+    # 指標ごとに 1 本のキー（活動と規模は "+" で全部並べる）を全系列で共有する＝取得は 4 回（系列ごとだと 66 回＝OECD の 1 時間 60 件を
     # 超えて、取れた系列と取れなかった系列の版が混ざる・B60）。系列の選び分けは filter
     acts = "+".join(sorted({a for _slug, a, _t in SDBS_ACTIVITY}))
     sizes = "+".join(sorted({z for _slug, z, _t in SDBS_SIZE}))
@@ -188,7 +219,8 @@ def oecd_sdbs_series() -> list[Series]:
                               "key": f"A..{mcode}.{acts}.{sizes}.",
                               "filter": {"MEASURE": mcode, "ACTIVITY": acode, "SIZE_CLASS": scode},
                               "zero_is_missing": SDBS_ZERO_IS_MISSING,
-                              **({"withheld": SDBS_WITHHELD[(meas, aslug)]} if (meas, aslug) in SDBS_WITHHELD else {})},
+                              **{k: d for k, t in (("withheld", SDBS_WITHHELD), ("period_notes", SDBS_PERIOD_NOTES))
+                                 if (d := _sdbs_declared(t, meas, aslug, sslug))}},
                     first_period="2005", status="registered",
                     notes=(mnote + " " if mnote else "") + SDBS_NOTE + " " + INTL_NOTE))
     return out

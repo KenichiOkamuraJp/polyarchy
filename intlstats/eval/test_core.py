@@ -605,7 +605,7 @@ def test_refresh_is_guarded() -> None:
 
 
 def test_sdbs_requests_are_shared() -> None:
-    """OECD の企業統計は、指標ごとに 1 本の URL を全系列で共有する（系列ごとに取ると 67 回＝1 時間 60 件の制限を超えて版が混ざる）。"""
+    """OECD の企業統計は、指標ごとに 1 本の URL を全系列で共有する（系列ごとに取ると 66 回＝1 時間 60 件の制限を超えて版が混ざる）。"""
     from intlstats.ingest.intl import oecd_url
     ss = [s for s in default_registry().series.values() if s.dataset == "sdbs"]
     by = {}
@@ -614,7 +614,7 @@ def test_sdbs_requests_are_shared() -> None:
         key = s.accessor["key"].split(".")
         f = s.accessor["filter"]
         assert key[2] == f["MEASURE"] and f["ACTIVITY"] in key[3].split("+") and f["SIZE_CLASS"] in key[4].split("+"), s.series_id
-    assert len(ss) == 67 and len(by) == 4 and all(len(u) == 1 for u in by.values()), {m: len(u) for m, u in by.items()}
+    assert len(ss) == 66 and len(by) == 4 and all(len(u) == 1 for u in by.values()), {m: len(u) for m, u in by.items()}
 
 
 def test_withheld() -> None:
@@ -623,8 +623,18 @@ def test_withheld() -> None:
     from intlstats.serving.mcp_server import IntlStatsService
     reg = default_registry()
     held = {(s.series_id, c): w for s in reg.series.values() for c, w in (s.accessor.get("withheld") or {}).items()}
-    assert {k[0].rsplit("-", 1)[0] for k in held} == {"oecd.sdbs.enterprises.bizecon_exfin"} and len(held) == 6 and {k[1] for k in held} == {"NZL"}, \
-        "保留の一覧が決めた範囲（ニュージーランドの事業部門計の企業数・6 系列）と違う＝足すときは運営者が決めてからこの検査も直す"
+    sizes = ("allsize", "emp1_9", "emp10_19", "emp20_49", "emp50_249", "emp250plus")
+    allowed = {
+        **{(f"enterprises.bizecon_exfin-{z}", "NZL"): None for z in sizes},
+        ("enterprises.total-allsize", "COL"): "2016..2016",
+        **{(f"enterprises.{a}-emp250plus", "JPN"): "2011..2011" for a in ("total", "bizecon_exfin", "mfg")},
+        **{(f"{m}.mfg-emp250plus", "MLT"): "2008..2020" for m in ("enterprises", "persons_employed", "value_added_factor_cost")},
+        ("enterprises.total-emp10_19", "TUR"): "2000..2001",
+        **{(f"persons_employed.{a}-emp10_19", "TUR"): "2000..2001" for a in ("total", "bizecon_exfin", "mfg")},
+        ("value_added_factor_cost.mfg-emp10_19", "TUR"): "2000..2008",
+    }
+    assert {(f"oecd.sdbs.{k}.a.cty", c): p for (k, c), p in allowed.items()} == {k: w.get("periods") for k, w in held.items()}, \
+        "保留の一覧が決めた範囲（国・系列・期）と違う＝足すときは運営者が決めてからこの検査も直す"
     for (sid, c), w in held.items():
         assert c in reg.series[sid].region_codes and w["value"] and w["reason"] and re.fullmatch(r"\d{4}-\d{2}-\d{2}", w["checked"]), (sid, w)
     sid = "oecd.sdbs.enterprises.bizecon_exfin-allsize.a.cty"
@@ -655,6 +665,43 @@ def test_withheld() -> None:
     left = [(a, v.period) for (a, c), w in held.items() for v in store._load(a).values()
             if v.region == c and float(v.value) == float(w["value"])]
     assert not left, f"保留した値が値ストアに入っている {left[:3]}"
+
+
+def test_withheld_periods() -> None:
+    """期を限った保留（B60）＝宣言した期の宣言した値だけを飛ばし、ほかの年に値がある国でも、その期を引くと理由を返す。
+    あわせて、取得元の値のまま返すが区分の中身が違う期（日本の 2011 年の 50〜249 人）には、値と一緒に読み方を返す。"""
+    from intlstats.ingest.intl import oecd_select
+    from intlstats.serving.mcp_server import IntlStatsService
+    reg = default_registry()
+    big, mid = (f"oecd.sdbs.enterprises.total-{z}.a.cty" for z in ("emp250plus", "emp50_249"))
+    s = reg.series[big]
+    src = [("JPN", "2011", "0"), ("JPN", "2016", "0"), ("JPN", "2011", "7"), ("USA", "2011", "0")]
+    took = [(r["REF_AREA"], r["TIME_PERIOD"], r["OBS_VALUE"]) for r, _ in oecd_select(
+        s, [{"REF_AREA": c, "TIME_PERIOD": y, "OBS_VALUE": v, "OBS_STATUS": "G", **s.accessor["filter"]} for c, y, v in src])]
+    assert took == src[1:], f"保留は宣言した期の宣言した値だけ {took}"
+    with tempfile.TemporaryDirectory() as t:
+        for sid in (big, mid):
+            write_values(Path(t), sid, [ValueRecord(sid, y, c, "5", "", "v", "2026-01-01", {}) for c in ("JPN", "USA") for y in ("2011", "2016", "2021")
+                                        if (sid, c, y) != (big, "JPN", "2011")])
+        svc = IntlStatsService(reg, ValueStore(Path(t)), capture=lambda r: None, log=logging.getLogger("t.intlstats"))
+        for per in ("2011", "2010..2012"):                          # 提供範囲の外でも「範囲の外」ではなく保留と返す
+            r = svc.lookup_statistic(big, per, "JPN")
+            assert not r["found"] and r["reason"] == "not_published" and "保留" in r["hint"] and "2011" in r["hint"], r
+        r = svc.lookup_statistic(big, "2005", "JPN")
+        assert r["reason"] == "out_of_range" and "保留" not in r["hint"], r
+        r = svc.lookup_statistic(big, "2011..2021", "JPN")          # 値のある年と一緒に引いたときも、抜けた年の理由を返す
+        assert r["count"] == 2 and "保留" in r["note_period"], r
+        assert "note_period" not in svc.lookup_statistic(big, "2016..2021", "JPN") and "note_period" not in svc.lookup_statistic(big, "2011..2021", "USA")
+        for per in ("2011", "2011..2021"):
+            r = svc.lookup_statistic(mid, per, "JPN")
+            assert r["found"] and "250 人以上" in r["note_period"], r
+        assert "note_period" not in svc.lookup_statistic(mid, "2016", "JPN") and "note_period" not in svc.lookup_statistic(mid, "2011", "USA")
+        r = svc.lookup_panel("2011..2021", [big, mid], None, {}, "JPN")
+        assert "保留" in r["series"][big]["note_period"] and "250 人以上" in r["series"][mid]["note_period"], r
+        r = svc.lookup_panel("2011..2021", [big, mid], None, {}, "JPN", verbose=False)
+        assert set(r["note_period"]) == {big, mid}, r
+    noted = {(x.series_id, c, n["periods"]) for x in reg.series.values() for c, n in (x.accessor.get("period_notes") or {}).items()}
+    assert noted == {(f"oecd.sdbs.enterprises.{a}-emp50_249.a.cty", "JPN", "2011..2011") for a in ("total", "bizecon_exfin", "mfg")}, noted
 
 
 def test_suppressed_is_not_a_value() -> None:
@@ -713,6 +760,7 @@ TESTS = (
     ("定型更新が見張りを通る（止まったら 1・登録簿は戻した後の値から）", test_refresh_is_guarded),
     ("OECD の企業統計の取得は指標ごとに 1 回", test_sdbs_requests_are_shared),
     ("取得元の明らかな誤りの保留（宣言した国の宣言した値だけ・理由を返す・直れば自動で入る）", test_withheld),
+    ("期を限った保留と、区分の中身が違う期の読み方（単年・範囲・パネル）", test_withheld_periods),
     ("OECD が秘匿とした行と、企業統計の「信頼性が低い」の印の 0 は値として採らない（ほかの印の 0 は採る）", test_suppressed_is_not_a_value),
 )
 

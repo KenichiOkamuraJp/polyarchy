@@ -27,7 +27,7 @@ import json
 import re
 from typing import Callable, Optional
 
-from polyarchy_values.periods import FREQ_EXAMPLE, hint_for, matches_freq, parse
+from polyarchy_values.periods import FREQ_EXAMPLE, Period, hint_for, matches_freq, parse
 from polyarchy_values.registry import Registry, Series
 from polyarchy_values.values import ValueStore
 
@@ -97,6 +97,18 @@ class ValueService:
     def no_region_values_hint(self, s: Series, region: str) -> Optional[str]:
         """提供地域なのに値が 1 つも無いときの hint を差し替える案内（無ければ None＝取得元に収録なし）。値は含めない。"""
         return None
+
+    def withheld_hint(self, s: Series, region: str, lo: Period, hi: Period) -> Optional[str]:
+        """lo〜hi に、誤りと見て保留している期があるときの案内（無ければ None）。値は含めない。"""
+        return None
+
+    def period_note(self, s: Series, region: str, lo: Period, hi: Period) -> Optional[str]:
+        """lo〜hi に、値は返すが読み方に注意が要る期があるときの案内（無ければ None）。値と一緒に返す。"""
+        return None
+
+    def _note_period(self, s: Series, region: str, lo: Period, hi: Period) -> dict:
+        notes = [n for n in (self.withheld_hint(s, region, lo, hi), self.period_note(s, region, lo, hi)) if n]
+        return {"note_period": " ".join(notes)} if notes else {}
 
     def beyond_last_hint(self, s: Series) -> str:
         """提供範囲より先の期を問われたときに足す案内（無ければ空）。値は含めない。"""
@@ -297,6 +309,8 @@ class ValueService:
             rng = f"{ps[0]}〜{ps[-1]}"
             hits = [p for p in ps if (pp := parse(p)) is not None and lo.sort_key() <= pp.sort_key() <= hi.sort_key()]
             if not hits:
+                if (held := self.withheld_hint(s, region, lo, hi)):
+                    return nf("not_published", hint=held)
                 return nf("out_of_range", hint=f"提供範囲: {rng}（region={region}）")
             if len(hits) > self.range_limit:
                 return nf("range_too_wide", hint=f"該当 {len(hits)} 値 > 上限 {self.range_limit}。範囲を狭めて複数回に分けてください（提供範囲: {rng}）",
@@ -331,6 +345,7 @@ class ValueService:
                     "layer": self.LAYER, "source": src,
                     **({"quality": q} if (q := self._quality(s, [r["period"] for r in rows])) else {}),
                     "note": "収録がある期のみ（欠測期は補間せず含まれない）。値は公表どおりの文字列。",
+                    **self._note_period(s, region, lo, hi),
                     **({"note_projection": "kind=projection の値は推計・予測値（観測値ではない）"} if any_proj else {})}
         v = store.lookup(series_id, period, region)
         if v is None:
@@ -340,6 +355,8 @@ class ValueService:
                           or f"region={region} の値は取得元に収録されていません（提供地域: {list(s.region_codes)}）")
             rng = f"{ps[0]}〜{ps[-1]}"
             p_in = parse(period)
+            if p_in is not None and (held := self.withheld_hint(s, region, p_in, p_in)):
+                return nf("not_published", hint=held)
             reason = "out_of_range"
             hint = f"提供範囲: {rng}（region={region}）"
             if ps and p_in is not None:
@@ -365,6 +382,7 @@ class ValueService:
                 **({"period_basis": pb} if (pb := self.period_basis(s)) else {}),
                 "layer": self.LAYER, "source": src,
                 **({"quality": q} if (q := self._quality(s)) else {}),
+                **(self._note_period(s, region, p_one, p_one) if (p_one := parse(period)) is not None else {}),
                 **({"projection_by": s.projection_by or s.org_name, "edition": s.edition or v.vintage, "scenario": s.scenario,
                     "note_projection": "推計・予測値（観測値ではない）"} if kind == "projection" else {})}
 
@@ -437,6 +455,8 @@ class ValueService:
             if sources[skey]["citation_template"] != tmpl:
                 per["citation"] = src.get("citation")
             m = {"title": r["title"], "unit": r["unit"], "source": per}
+            if r.get("note_period"):
+                m["note_period"] = r["note_period"]
             if r.get("quality"):
                 q = dict(r["quality"])
                 refs = []
@@ -552,7 +572,8 @@ class ValueService:
                 units.setdefault(m["unit"], []).append(sid)
                 if m.get("quality"):
                     q_of.setdefault(m["quality"], []).append(sid)
-            body = {"units": units, "quality_of": q_of,
+            noted = {sid: m["note_period"] for sid, m in meta.items() if m.get("note_period")}
+            body = {"units": units, "quality_of": q_of, **({"note_period": noted} if noted else {}),
                     "verbose_note": "verbose=false：series（title・出典差分・sample の数値）は省略。必要なら verbose=true で同じ引数を呼ぶ"}
         return {"found": found, "period": period, "region": region, "series_count": len(ids), "count": n_values,
                 "values": values, **({"cell_flags": cell_flags} if cell_flags else {}),
