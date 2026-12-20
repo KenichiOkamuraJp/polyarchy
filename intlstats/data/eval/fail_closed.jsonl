@@ -20,3 +20,4 @@
 {"id": "neg-b60-sdbs-can-total-gone", "series_id": "oecd.sdbs.enterprises.total-allsize.a.cty", "period": "2021", "region": "CAN", "expect": "not_found", "reason": "not_published", "note": "B60：カナダの全産業計は新しい版で無くなった＝前の版の値を返さない"}
 {"id": "neg-b60-sdbs-irl-suppressed", "series_id": "oecd.sdbs.enterprises.mfg-emp10_19.a.cty", "period": "2018", "region": "IRL", "expect": "not_found", "reason": "not_published", "note": "B60：取得元の印が Q（Missing value; suppressed＝秘匿）で値が 0＝値が無い意味の 0。隣の年で埋めない"}
 {"id": "neg-b60-sdbs-isr-suppressed", "series_id": "oecd.sdbs.persons_employed.total-emp1_9.a.cty", "period": "2013", "region": "ISR", "expect": "not_found", "reason": "not_published", "note": "B60：この系列のイスラエルは全部の年が秘匿（Q）"}
+{"id": "neg-b60-sdbs-fra-low-reliability-zero", "series_id": "oecd.sdbs.enterprises.mfg-allsize.a.cty", "period": "2008", "region": "FRA", "expect": "not_found", "reason": "not_published", "note": "B60：取得元の印が U（Low reliability）で値が 0。前後の年は 20 万社台＝本当の 0 ではない。隣の年で埋めない"}

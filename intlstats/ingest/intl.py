@@ -105,7 +105,7 @@ OBS_STATUS_LABEL = {"B": "B=系列断層", "D": "D=定義が異なる", "E": "E=
                     "I": "I=受領機関による補完値", "K": "K=他区分に含む", "W": "W=他区分を含む", "P": "P=暫定値", "U": "U=信頼性が低い", "V": "V=未検証"}
 
 # 「値が無い」の印＝Q（Missing value; suppressed＝秘匿）。OECD の企業統計は、この印の行の値の欄に 0 を入れて返す＝公表値ではない。採らない（B60）。
-# ほかの印（U=信頼性が低い ほか）の 0 は取得元が出した値＝採って印を残す
+# ほかの印の 0 は取得元が出した値＝採って印を残す。例外は、表の中で「0 は値が無い意味」と示せた印だけ＝系列の accessor の zero_is_missing に宣言する
 OBS_STATUS_MISSING = {"Q"}
 
 
@@ -129,12 +129,14 @@ def oecd_url(a: dict) -> str:
 def oecd_select(s: Series, rows: list[dict]) -> list[tuple[dict, str]]:
     """CSV の行から、その系列が採る行と状態の印を選ぶ＝[(行, status)…]（国・filter・数値の判定。取込と鮮度確認が同じ選び方を使う）。
     「値が無い」の印（OBS_STATUS_MISSING）の行は、値の欄に 0 があっても採らない。
+    accessor の zero_is_missing＝この表では、値が 0 なら「値が無い」意味になる印（0 でない値は印つきで採る）。
     accessor の withheld＝取得元の明らかな誤りとして採らない値（国 → その値・理由・確かめた日）。宣言した値だけを飛ばす
     ＝取得元が直せば、新しい値は自動で入る（B60）。"""
     a = s.accessor
     withheld = {c: float(w["value"]) for c, w in (a.get("withheld") or {}).items()}
     filt: dict = a.get("filter", {})
     flag_cols = a.get("flag_columns") or ["OBS_STATUS"]
+    zero_missing = set(a.get("zero_is_missing") or [])
     out = []
     for r in rows:
         if r.get("REF_AREA") not in s.region_codes:
@@ -143,7 +145,8 @@ def oecd_select(s: Series, rows: list[dict]) -> list[tuple[dict, str]]:
             continue
         if not is_numeric(r.get("OBS_VALUE", "") or ""):
             continue
-        if any((r.get(c, "") or "").strip() in OBS_STATUS_MISSING for c in flag_cols):
+        codes = {(r.get(c, "") or "").strip() for c in flag_cols}
+        if codes & OBS_STATUS_MISSING or (codes & zero_missing and float(r["OBS_VALUE"]) == 0):
             continue
         if r["REF_AREA"] in withheld and float(r["OBS_VALUE"]) == withheld[r["REF_AREA"]]:
             continue

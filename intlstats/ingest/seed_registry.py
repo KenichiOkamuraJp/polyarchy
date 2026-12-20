@@ -152,6 +152,9 @@ def oecd_stan_series() -> list[Series]:
     return out
 
 
+# この表で、値が 0 なら「値が無い」意味になる印（B60・運営者の決定 2026-12-20）＝U（Low reliability）。2026-12-20 の版では U の 41 値が全部 0 で、
+# 前後の年と桁が違う（フランスの製造業の企業数 2007 年 233,848 → 2008 年 0 → 2009 年 207,040）。0 でない U の値は印つきで採る
+SDBS_ZERO_IS_MISSING = ["U"]
 # 取得元の明らかな誤りとして取り込まない値（B60・運営者の決定 2026-12-20）＝(measure, 活動) → 国 → その値・理由・確かめた日。
 # 足すのは、誤りだと原典の中で示せるものだけ（「大きく動いた」は理由にならない）。足す・外すは運営者が決めて test_core の検査も直す。
 # 取得元が直すと新しい値は自動で入る＝そのときは宣言を外す
@@ -184,6 +187,7 @@ def oecd_sdbs_series() -> list[Series]:
                     accessor={"type": "oecd_sdmx", "dataflow": SDBS_DF, "startPeriod": "2000",
                               "key": f"A..{mcode}.{acts}.{sizes}.",
                               "filter": {"MEASURE": mcode, "ACTIVITY": acode, "SIZE_CLASS": scode},
+                              "zero_is_missing": SDBS_ZERO_IS_MISSING,
                               **({"withheld": SDBS_WITHHELD[(meas, aslug)]} if (meas, aslug) in SDBS_WITHHELD else {})},
                     first_period="2005", status="registered",
                     notes=(mnote + " " if mnote else "") + SDBS_NOTE + " " + INTL_NOTE))

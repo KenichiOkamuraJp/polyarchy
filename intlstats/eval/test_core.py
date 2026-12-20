@@ -28,7 +28,8 @@
 
 16. 取得元の明らかな誤りの保留：宣言した系列 × 国の、宣言した値だけを取り込まない（取得元が直せば自動で入る）・引くと「ない」と理由を返す
 
-17. OECD が「値が無い（秘匿）」の印を付けた行は、値の欄に 0 があっても採らない（ほかの印の 0 は公表値＝採る）
+17. OECD が「値が無い（秘匿）」の印を付けた行は、値の欄に 0 があっても採らない（ほかの印の 0 は公表値＝採る。
+    企業統計の「信頼性が低い」の印の 0 だけは、系列の定義に宣言して採らない）
 
 値ストアや統計参照DB の値のファイルが手元に無いと 10・11・13 は飛ばす（SKIP）。`INTLSTATS_TEST_STRICT=1`（release.sh が付ける）では
 **飛ばした検査が 1 つでもあれば FAIL**（データの復元漏れ・代表系列の改名で検査が黙って外れない）。
@@ -667,8 +668,13 @@ def test_suppressed_is_not_a_value() -> None:
                  **{c: "" for c in s.accessor.get("flag_columns") or []}, **flags} for i, (v, flags) in enumerate(cells)]
         return [(r["TIME_PERIOD"], st[:1]) for r, st in oecd_select(s, rows)]
     s = reg.series["oecd.sdbs.persons_employed.total-emp1_9.a.cty"]
-    cells = [("0", {"OBS_STATUS": x}) for x in ("Q", "A", "U", "I")] + [("5", {"OBS_STATUS": "Q"})]
-    assert took(s, *cells) == [("2002", ""), ("2003", "U"), ("2004", "I")], took(s, *cells)
+    cells = [("0", {"OBS_STATUS": x}) for x in ("Q", "A", "U", "I")] + [("5", {"OBS_STATUS": "Q"}), ("5", {"OBS_STATUS": "U"}), ("0.0", {"OBS_STATUS": "U"})]
+    assert took(s, *cells) == [("2002", ""), ("2004", "I"), ("2006", "U")], took(s, *cells)      # U は 0 だけ採らない・0 でない値は印つきで採る
+    # U の 0 を採らないのは、宣言した dataset だけ（ほかの表では取得元が出した 0 かもしれない）
+    declared = {x.dataset for x in reg.series.values() if x.accessor.get("zero_is_missing")}
+    assert declared == {"sdbs"} and all(x.accessor.get("zero_is_missing") == ["U"] for x in reg.series.values() if x.dataset == "sdbs"), declared
+    pdb = next(x for x in reg.series.values() if x.dataset == "pdb")
+    assert took(pdb, ("0", {"OBS_STATUS": "U"})) == [("2001", "U")]
     multi = next(x for x in reg.series.values() if len(x.accessor.get("flag_columns") or []) > 1)
     second = multi.accessor["flag_columns"][1]
     assert took(multi, ("0", {"OBS_STATUS": "D", second: "Q"}), ("1", {"OBS_STATUS": "D"})) == [("2002", "D")], "2 つ目の印の欄の秘匿を見ていない"
@@ -684,6 +690,9 @@ def test_suppressed_is_not_a_value() -> None:
     left = [(x.series_id, v.region, v.period) for x in reg.series.values() if x.accessor.get("type") == "oecd_sdmx"
             for v in store._load(x.series_id).values() if "Q" in v.status.split("／")]
     assert not left, f"秘匿の値が値ストアに入っている {len(left)} 件 {left[:3]}"
+    left = [(x.series_id, v.region, v.period) for x in reg.series.values() if x.dataset == "sdbs"
+            for v in store._load(x.series_id).values() if v.status.startswith("U") and float(v.value) == 0]
+    assert not left, f"「信頼性が低い」の印の 0 が値ストアに入っている {len(left)} 件 {left[:3]}"
 
 
 TESTS = (
@@ -704,7 +713,7 @@ TESTS = (
     ("定型更新が見張りを通る（止まったら 1・登録簿は戻した後の値から）", test_refresh_is_guarded),
     ("OECD の企業統計の取得は指標ごとに 1 回", test_sdbs_requests_are_shared),
     ("取得元の明らかな誤りの保留（宣言した国の宣言した値だけ・理由を返す・直れば自動で入る）", test_withheld),
-    ("OECD が秘匿とした行は値として採らない（ほかの印の 0 は採る）", test_suppressed_is_not_a_value),
+    ("OECD が秘匿とした行と、企業統計の「信頼性が低い」の印の 0 は値として採らない（ほかの印の 0 は採る）", test_suppressed_is_not_a_value),
 )
 
 
