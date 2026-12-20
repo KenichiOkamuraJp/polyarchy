@@ -28,6 +28,8 @@
 
 16. 取得元の明らかな誤りの保留：宣言した系列 × 国の、宣言した値だけを取り込まない（取得元が直せば自動で入る）・引くと「ない」と理由を返す
 
+17. OECD が「値が無い（秘匿）」の印を付けた行は、値の欄に 0 があっても採らない（ほかの印の 0 は公表値＝採る）
+
 値ストアや統計参照DB の値のファイルが手元に無いと 10・11・13 は飛ばす（SKIP）。`INTLSTATS_TEST_STRICT=1`（release.sh が付ける）では
 **飛ばした検査が 1 つでもあれば FAIL**（データの復元漏れ・代表系列の改名で検査が黙って外れない）。
 
@@ -654,6 +656,36 @@ def test_withheld() -> None:
     assert not left, f"保留した値が値ストアに入っている {left[:3]}"
 
 
+def test_suppressed_is_not_a_value() -> None:
+    """OECD の印 Q（Missing value; suppressed）＝値が無い。値の欄の 0 を「0 社」「0 人」と返さない（B60）。"""
+    from intlstats.ingest.intl import oecd_select
+    from intlstats.serving.mcp_server import IntlStatsService
+    reg = default_registry()
+
+    def took(s, *cells):
+        rows = [{"REF_AREA": "JPN", "TIME_PERIOD": str(2001 + i), "OBS_VALUE": v, **s.accessor["filter"],
+                 **{c: "" for c in s.accessor.get("flag_columns") or []}, **flags} for i, (v, flags) in enumerate(cells)]
+        return [(r["TIME_PERIOD"], st[:1]) for r, st in oecd_select(s, rows)]
+    s = reg.series["oecd.sdbs.persons_employed.total-emp1_9.a.cty"]
+    cells = [("0", {"OBS_STATUS": x}) for x in ("Q", "A", "U", "I")] + [("5", {"OBS_STATUS": "Q"})]
+    assert took(s, *cells) == [("2002", ""), ("2003", "U"), ("2004", "I")], took(s, *cells)
+    multi = next(x for x in reg.series.values() if len(x.accessor.get("flag_columns") or []) > 1)
+    second = multi.accessor["flag_columns"][1]
+    assert took(multi, ("0", {"OBS_STATUS": "D", second: "Q"}), ("1", {"OBS_STATUS": "D"})) == [("2002", "D")], "2 つ目の印の欄の秘匿を見ていない"
+    # 全部の年が秘匿の国に「取得元に収録されていない」と言い切らない
+    with tempfile.TemporaryDirectory() as t:
+        write_values(Path(t), s.series_id, [ValueRecord(s.series_id, "2021", "JPN", "5", "", "v", "2026-01-01", {})])
+        svc = IntlStatsService(reg, ValueStore(Path(t)), capture=lambda r: None, log=logging.getLogger("t.intlstats"))
+        for per in ("2013", "2012..2014"):
+            r = svc.lookup_statistic(s.series_id, per, "ISR")
+            assert r["reason"] == "not_published" and "秘匿" in r["hint"], r
+    store = ValueStore()
+    need(store, s.series_id)
+    left = [(x.series_id, v.region, v.period) for x in reg.series.values() if x.accessor.get("type") == "oecd_sdmx"
+            for v in store._load(x.series_id).values() if "Q" in v.status.split("／")]
+    assert not left, f"秘匿の値が値ストアに入っている {len(left)} 件 {left[:3]}"
+
+
 TESTS = (
     ("語彙の宣言（コーパス ID・国の粒度・国コードの形・国の一覧は必須）", test_vocabulary),
     ("登録簿を組で書いて読む・片方だけ変えると読まない・違反は書かない", test_registry_roundtrip),
@@ -672,6 +704,7 @@ TESTS = (
     ("定型更新が見張りを通る（止まったら 1・登録簿は戻した後の値から）", test_refresh_is_guarded),
     ("OECD の企業統計の取得は指標ごとに 1 回", test_sdbs_requests_are_shared),
     ("取得元の明らかな誤りの保留（宣言した国の宣言した値だけ・理由を返す・直れば自動で入る）", test_withheld),
+    ("OECD が秘匿とした行は値として採らない（ほかの印の 0 は採る）", test_suppressed_is_not_a_value),
 )
 
 

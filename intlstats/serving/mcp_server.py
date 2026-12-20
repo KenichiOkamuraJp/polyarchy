@@ -102,8 +102,12 @@ class IntlStatsService(ValueService):
     def no_region_values_hint(self, s, region: str) -> Optional[str]:
         # 取得元の明らかな誤りとして取り込んでいない国（宣言＝ingest/seed_registry.py）。「取得元に無い」とは言わない
         w = (s.accessor.get("withheld") or {}).get(region)
-        return (f"region={region} の値は保留しています（{w['checked']} に確認）。{w['reason']}"
-                "ほかの系列・ほかの国の値で埋めず、原典で確認してください。") if w else None
+        if w:
+            return (f"region={region} の値は保留しています（{w['checked']} に確認）。{w['reason']}"
+                    "ほかの系列・ほかの国の値で埋めず、原典で確認してください。")
+        if s.accessor.get("type") == "oecd_sdmx":   # 秘匿の行は取り込まない（ingest/intl.py の OBS_STATUS_MISSING）＝「収録なし」と言い切らない
+            return f"region={region} の値は、取得元に収録されていないか、秘匿とされています（提供地域: {list(s.region_codes)}）"
+        return None
 
 
 def build_server(registry: Registry, store: Optional[ValueStore] = None):

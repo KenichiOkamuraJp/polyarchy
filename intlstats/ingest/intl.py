@@ -104,6 +104,10 @@ _OECD_MEMO: dict = {}  # 1 回の CLI 実行内の URL→(キャッシュ先, �
 OBS_STATUS_LABEL = {"B": "B=系列断層", "D": "D=定義が異なる", "E": "E=推計値（OECD 等による推計）", "F": "F=予測値", "G": "G=試験的な値",
                     "I": "I=受領機関による補完値", "K": "K=他区分に含む", "W": "W=他区分を含む", "P": "P=暫定値", "U": "U=信頼性が低い", "V": "V=未検証"}
 
+# 「値が無い」の印＝Q（Missing value; suppressed＝秘匿）。OECD の企業統計は、この印の行の値の欄に 0 を入れて返す＝公表値ではない。採らない（B60）。
+# ほかの印（U=信頼性が低い ほか）の 0 は取得元が出した値＝採って印を残す
+OBS_STATUS_MISSING = {"Q"}
+
 
 # 補助の印（AUX_OBS_STATUS）＝政府の研究開発予算の表で実在を確かめたもの（2026-12-06）。表に無いコードはコードのまま残す
 AUX_STATUS_LABEL = {"S2": "S2=内訳が未改定で、改定後の合計と合わない"}
@@ -124,6 +128,7 @@ def oecd_url(a: dict) -> str:
 
 def oecd_select(s: Series, rows: list[dict]) -> list[tuple[dict, str]]:
     """CSV の行から、その系列が採る行と状態の印を選ぶ＝[(行, status)…]（国・filter・数値の判定。取込と鮮度確認が同じ選び方を使う）。
+    「値が無い」の印（OBS_STATUS_MISSING）の行は、値の欄に 0 があっても採らない。
     accessor の withheld＝取得元の明らかな誤りとして採らない値（国 → その値・理由・確かめた日）。宣言した値だけを飛ばす
     ＝取得元が直せば、新しい値は自動で入る（B60）。"""
     a = s.accessor
@@ -137,6 +142,8 @@ def oecd_select(s: Series, rows: list[dict]) -> list[tuple[dict, str]]:
         if any(r.get(k) != v for k, v in filt.items()):
             continue
         if not is_numeric(r.get("OBS_VALUE", "") or ""):
+            continue
+        if any((r.get(c, "") or "").strip() in OBS_STATUS_MISSING for c in flag_cols):
             continue
         if r["REF_AREA"] in withheld and float(r["OBS_VALUE"]) == withheld[r["REF_AREA"]]:
             continue
