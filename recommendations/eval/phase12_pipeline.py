@@ -47,8 +47,8 @@ USERDERIVED = EVAL_DIR / "eval_set_userderived.json"
 GATE_MODULE = "recommendations.eval.evalset_gate"  # 起動は python -m（cwd=リポ root 前提・ファイルパス直指定をやめた）
 
 # 正典の不変アンカー（§30.7・引き継ぎ）。append は前後でこの一致を assert する。
-# 正典を変えたコミットで更新する（197 問＝4a51f5f5… → B26 で 209 問＝a15e842f… → B27 で 214 問＝5d91ce8e… → B29 で 217 問＝a3bb5067… → B31 で 220 問＝1bb235dd… → B51 で 227 問＝60aa408c… → B54 で 235 問＝e4ad666d…）。
-CANONICAL_SHA256 = "e4ad666dcdb280f2cca651323b4c2722e74b41caa3cc1cd578723545a7666ddc"
+# 正典を変えたコミットで更新する（197 問＝4a51f5f5… → B26 で 209 問＝a15e842f… → B27 で 214 問＝5d91ce8e… → B29 で 217 問＝a3bb5067… → B31 で 220 問＝1bb235dd… → B51 で 227 問＝60aa408c… → B54 で 235 問＝e4ad666d… → B62 で 241 問＝bcf9f69b…）。
+CANONICAL_SHA256 = "bcf9f69b979c23638be3bc39f07719a3d376d0a1b6fc5b2242f859c0145a9bf8"
 
 _U_ID = re.compile(r"^u(\d+)$")
 

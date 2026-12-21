@@ -1215,7 +1215,11 @@ def _cover_date_ok(pdf_path: Path, iso: str) -> str | None:
     import fitz  # PyMuPDF（取込側と同じ抽出器）
     with fitz.open(pdf_path) as doc:
         text = re.sub(r"\s+", "", unicodedata.normalize("NFKC", doc[0].get_text()))
-    dates = _cover_dates(text)
+    return _dates_problem(_cover_dates(text), iso)
+
+
+def _dates_problem(dates: list[str], iso: str) -> str | None:
+    """1 頁目の日付の並びに決定日 iso があり、それより後の日付が無いか。問題があれば理由（無ければ None）。"""
     if iso not in dates:
         return f"1 頁目に決定日 {iso} が無い（読めた日付 {sorted(set(dates))}）"
     later = sorted(d for d in set(dates) if d > iso)
@@ -1439,6 +1443,91 @@ def _space_index(source: str) -> list[dict]:
     return sorted(entries, key=lambda e: e["date"])
 
 
+# --- 安全保障の三文書（2026-12-21 追加＝収録拡充計画_安全保障の三文書.md）。範囲＝内閣官房の掲載ページにある本文の全部
+#     （国家安全保障戦略 2013・2022・2026／国家防衛戦略 2022・2026／防衛力整備計画 2022・2026／防衛計画の大綱 2018）。
+#   - 掲載ページは改定のたびに URL が変わる（131217anzenhoshou.html・221216anzenhoshou.html・anzenhoshou/261218/index.html・
+#     h31boueikeikaku.html）＝起点のページから、同じ形のページへのリンクを辿って全部を見る（前の版のページに新しい版への
+#     リンクが足される＝次の改定も新着に出る）。
+#   - 本文はリンクの文字「「国家安全保障戦略」（令和８年１２月１８日 国家安全保障会議・閣議決定）（PDF／866KB）」の題と決定日で採る
+#     （要点・概要・英文・パンフレットは採らない）。防衛計画の大綱はリンクの文字に日付が無い＝ページの地の文
+#     「政府は、平成３０年１２月１８日、国家安全保障会議及び閣議において…防衛計画の大綱を決定」から読む。
+#   - 2026 年版の表紙は「令和8(2026)年12月」で日が無い＝決定日は掲載ページから読み、表紙は年月が合い、それより後の日付・年月が
+#     無いことを確かめる（cover_month・運営者の決定 2026-12-21）。表紙に日がある版はほかの系統と同じ照合。
+ANPO_SEEDS = ("https://www.cas.go.jp/jp/siryou/anzenhoshou/261218/index.html",)
+ANPO_PAGE_RE = re.compile(r"^https://www\.cas\.go\.jp/jp/siryou/"
+                          r"(?:\d{6}anzenhoshou\.html|anzenhoshou/\d{6}/index\.html|h\d+boueikeikaku\.html)$")
+ANPO_MAX_PAGES = 12  # 辿るページの上限（2026-12-21 時点で 4 枚）
+ANPO_KINDS = {"国家安全保障戦略": "nss", "国家防衛戦略": "nds", "防衛力整備計画": "dbp", "防衛計画の大綱": "taiko"}
+ANPO_LINK = re.compile(r"^「(国家安全保障戦略|国家防衛戦略|防衛力整備計画)」\(((?:令和|平成)(?:元|\d+)年\d+月\d+日)\s*"
+                       r"国家安全保障会議・閣議決定\)\(PDF")
+ANPO_TAIKO_LINK = re.compile(r"^((?:平成|令和)(?:元|\d+)年度以降に係る防衛計画の大綱)について\(PDF")
+ANPO_TAIKO_DATE = re.compile(r"政府は、((?:令和|平成)(?:元|\d+)年\d+月\d+日)、国家安全保障会議及び閣議において[^。]*?防衛計画の大綱を決定")
+
+
+def _nfkc(text: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", text).split())
+
+
+def gov_anpo_index() -> list[dict]:
+    """安全保障の三文書と防衛計画の大綱の本文。掲載ページを辿り、題と決定日の読めるリンクだけを採る（同じ題・日に 2 本は止める）。"""
+    todo, seen_pages = list(ANPO_SEEDS), set()
+    found: dict[tuple[str, str], tuple[str, str]] = {}  # (種類, 決定日) → (PDF の URL, 題)
+    while todo:
+        page = todo.pop(0)
+        if page in seen_pages:
+            continue
+        seen_pages.add(page)
+        if len(seen_pages) > ANPO_MAX_PAGES:
+            raise RuntimeError(f"掲載ページが {ANPO_MAX_PAGES} 枚を超えた（リンクの形が変わった）")
+        soup = BeautifulSoup(_get(page).text, "html.parser")
+        body = _nfkc(soup.get_text(" "))
+        for a in soup.find_all("a", href=True):
+            url, label = urljoin(page, a["href"]), _nfkc(a.get_text())
+            if ANPO_PAGE_RE.match(url):
+                todo.append(url)
+                continue
+            if not url.lower().endswith(".pdf"):
+                continue
+            m = ANPO_LINK.match(label)
+            if m:
+                name, iso = m.group(1), _wareki_to_iso(m.group(2))
+            elif (m := ANPO_TAIKO_LINK.match(label)) and (d := ANPO_TAIKO_DATE.search(body)):
+                name, iso = m.group(1), _wareki_to_iso(d.group(1))
+            else:
+                continue
+            kind = next(v for k, v in ANPO_KINDS.items() if name.endswith(k))
+            hit = found.setdefault((kind, iso), (url, name))
+            if hit[0] != url:
+                raise RuntimeError(f"{page}: {name}（{iso}）の本文の PDF が 2 本（{hit[0]}・{url}＝選ばない）")
+    entries = []
+    for (kind, iso), (url, name) in sorted(found.items(), key=lambda kv: kv[0][1]):
+        entries.append({"source": "anpo", "num": f"{kind}_{iso.replace('-', '')}", "date": iso, "doc_type": "方針",
+                        "title": f"{name}（{_jdate(iso)} 国家安全保障会議・閣議決定）",
+                        "pdf_url": url, "html_url": None, "cover_date": iso, "cover_month": True})
+    return entries
+
+
+def _cover_month_ok(pdf_path: Path, iso: str) -> str | None:
+    """表紙に日の無い版（「令和8(2026)年12月」）の照合：1 頁目に決定日があればほかの系統と同じ照合。無ければ決定日の年月が
+    あり、それより後の年月が無いことを見る。問題があれば理由（無ければ None）。"""
+    import fitz  # PyMuPDF（取込側と同じ抽出器）
+    with fitz.open(pdf_path) as doc:
+        text = re.sub(r"\s+", "", unicodedata.normalize("NFKC", doc[0].get_text()))
+    flat = re.sub(r"\(\d{4}\)年", "年", text)  # 「令和8(2026)年」→「令和8年」
+    dates = _cover_dates(flat)
+    if dates:
+        return _dates_problem(dates, iso)
+    months = []
+    for m in re.finditer(r"(令和|平成)(元|\d+)年(\d+)月", flat):
+        yy = 1 if m.group(2) == "元" else int(m.group(2))
+        months.append(f"{(2018 if m.group(1) == '令和' else 1988) + yy}-{int(m.group(3)):02d}")
+    months += [f"{y}-{int(mo):02d}" for y, mo in re.findall(r"(20\d\d)年(\d+)月", flat)]
+    if iso[:7] not in months:
+        return f"1 頁目に決定日の年月 {iso[:7]} が無い（読めた年月 {sorted(set(months))}）"
+    later = sorted(m for m in set(months) if m > iso[:7])
+    return f"1 頁目に決定日より後の年月 {later}＝改正版に差し替わった疑い" if later else None
+
+
 # 系統を足したら recommendations/ingest/qdrant_ingest.py の ISSUER_OF_GOV_PREFIX にも足す（無いと取り込みが
 # 「issuer 判別不能」で止まる＝2026-10-07 に juten・dsgl で踏んだ）。
 GOV_SOURCES = {"cefp": gov_cefp_index, "kisei": gov_kisei_index,
@@ -1448,6 +1537,7 @@ GOV_SOURCES = {"cefp": gov_cefp_index, "kisei": gov_kisei_index,
                "kihon": gov_kihon_index, "togo": gov_togo_index, "moonshot": gov_moonshot_index,
                **{src: (lambda s=src: _pinned_index(s)) for src in PINNED_GOV},
                **{src: (lambda s=src: _space_index(s)) for src in SPACE_SOURCES},
+               "anpo": gov_anpo_index,
                "inno": gov_inno_index}  # inno（経済産業省）は最後＝チャレンジで止まってもほかの系統は取り終えている
 
 
@@ -1495,7 +1585,8 @@ def collect_gov(years: list[int] | None, limit: int | None,
             if e.get("title_from_pdf") and row["status"] == "ok":
                 row["title"] = _title_with_subtitle(out_dir / row["file_name"], e["title"])
             if e.get("cover_date") and row["status"] == "ok":
-                problem = _cover_date_ok(out_dir / row["file_name"], e["cover_date"])
+                check = _cover_month_ok if e.get("cover_month") else _cover_date_ok
+                problem = check(out_dir / row["file_name"], e["cover_date"])
                 if problem:  # 表紙が決定日と合わない＝取り込まない（ファイルは消す＝--skip-existing で使い回さない）
                     print(f"  ! 表紙の照合 {row['file_name']}: {problem}", file=sys.stderr)
                     (out_dir / row["file_name"]).unlink(missing_ok=True)
