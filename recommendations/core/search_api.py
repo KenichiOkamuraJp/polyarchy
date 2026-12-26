@@ -51,11 +51,20 @@ def _shingles(text: str, n: int = 5) -> set[str]:
     return {t[i:i + n] for i in range(max(1, len(t) - n + 1))}
 
 
+# ファイル名の語のうち版を表す部分＝語頭の数字（日付・年・版の番号）と、語末の日付・年。語末の 1〜3 桁（g1・vision2）は
+# 目標の番号や第何次＝別の文書の目印なので残す
+_EDITION = re.compile(r"^\d+|(?:\d{8}|\d{6}|\d{4})$")
+
+
 def _series_of(file_name: str) -> Optional[str]:
-    """版の系列＝政府の同じ取得元の文書（gov_aigl_… の各版・gov_dsgl_… の各版など）。畳むのは同じ系列の中だけ。
+    """版の系列＝政府の文書のファイル名から日付・年・版の番号だけを除いた残り。畳むのは同じ系列の中だけ。
+    gov_aigl_11_20250328 と gov_aigl_12_20260331 は同じ文書の版（gov_aigl）、gov_moonshot_g1_… と g2_…、
+    gov_anpo_nss_… と nds_… は同じ取得元の別の文書（B67＝先頭の 2 語だけで決めると、定型の書き出しで畳まれる）。
     経済団体の文書は系列を持たない（年次のダイジェストや分冊が表紙・前置きを共有する＝畳むと正解が消える）。"""
-    parts = file_name.split("_")
-    return "_".join(parts[:2]) if parts[0] == "gov" and len(parts) > 2 else None
+    parts = file_name.rsplit(".", 1)[0].split("_")
+    if parts[0] != "gov" or len(parts) < 3:
+        return None
+    return "_".join(parts[:2] + [w for w in (_EDITION.sub("", x) for x in parts[2:]) if w])
 
 
 def _near_dup(a: set[str], b: set[str]) -> bool:
@@ -226,7 +235,7 @@ class PolicySearchService:
                 if fn in seen_files:
                     same_doc_hits[fn] = same_doc_hits.get(fn, 0) + 1
                     continue
-                # 文面の重複抑制（B32）：先に採った同じ系列の版の抜粋とほぼ同じ文面は返さず、採った側に同じ文面の
+                # 文面の重複抑制（B32・系列の決め方は B67）：先に採った同じ系列の版の抜粋とほぼ同じ文面は返さず、採った側に同じ文面の
                 # ある文書として添える。版で中身が違う抜粋は残る＝版を問う問は壊れない
                 sh = _shingles(nd.node.get_content() or "")
                 ser = _series_of(fn)

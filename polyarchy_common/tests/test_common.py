@@ -3508,6 +3508,53 @@ def test_reranker_sees_title_and_date():
     assert all(n.node.get_content() == "同じ本文" for n in out)
 
 
+def test_same_text_folds_only_editions():
+    """同文まとめ（B32）が畳むのは同じ文書の版違いだけ＝同じ取得元の別の文書は畳まない（B67・2026-12-26）。
+    ① ファイル名からの系列の決め方 ② search() の返り値（版違いは最新の 1 件＋same_text_in・別の文書は全部残る）
+    ③ 目録の政府文書で、同じ系列に同じ日付の文書が無い（同じ日に出た 2 本は版違いではない＝落ちたらファイル名に区別の語を足す）。"""
+    import csv
+
+    from llama_index.core.schema import NodeWithScore, TextNode
+    from recommendations.core.search_api import PolicySearchService, _series_of
+    same = [("gov_aigl_10_20240419.pdf", "gov_aigl_101_20241122.pdf", "gov_aigl_12_20260331.pdf"),
+            ("gov_dsgl_20250527.pdf", "gov_dsgl_20260612.pdf"), ("gov_juten_20250613.pdf", "gov_juten_20260721.pdf"),
+            ("gov_kprog_vision2_20230828.pdf", "gov_kprog_vision2_20250307.pdf"), ("gov_togo_2025.pdf", "gov_togo_2026.pdf"),
+            ("gov_kisei_260226.pdf", "gov_kisei_260629.pdf"), ("gov_anpo_nss_20221216.pdf", "gov_anpo_nss_20261218.pdf"),
+            ("gov_aigl_12b_20260331.pdf", "gov_aigl_13b_20270331.pdf"), ("gov_seicho_jgs2026.pdf", "gov_seicho_jgs2027.pdf")]
+    for g in same:
+        assert len({_series_of(f) for f in g}) == 1 and _series_of(g[0]), g
+    apart = [("gov_moonshot_g1_20251128.pdf", "gov_moonshot_g2_20251128.pdf", "gov_moonshot_g8_20261210.pdf",
+              "gov_moonshot_g10_20231226.pdf", "gov_moonshot_g1-6_20200123.pdf"),
+             ("gov_anpo_nss_20221216.pdf", "gov_anpo_nds_20221216.pdf", "gov_anpo_dbp_20221216.pdf"),
+             ("gov_seicho_jgs2026.pdf", "gov_seicho_rm2026.pdf"), ("gov_aigl_12_20260331.pdf", "gov_aigl_12b_20260331.pdf"),
+             ("gov_dgk_2024.pdf", "gov_dgk_2024kiban.pdf", "gov_dgk_2024lifeline.pdf")]
+    for g in apart:
+        assert len({_series_of(f) for f in g}) == len(g), g
+    assert _series_of("keidanren_2024_001.pdf") is None and _series_of("rengo_digest_2024.pdf") is None
+
+    text = "本評価は、制度の運用・評価指針に基づき、開始から五年目の時点で研究開発の進捗と今後の方向性を確認したものである。"
+
+    def files(*names):
+        nodes = [NodeWithScore(node=TextNode(text=text, metadata={"file_name": f, "date_int": d, "layer": "公開"}), score=1.0 - i / 10)
+                 for i, (f, d) in enumerate(names)]
+        svc = object.__new__(PolicySearchService)                 # 索引・モデルは読まない（並べ替え後の処理だけを通す）
+        svc.default_top_k, svc.text_chars, svc.reranker = 5, 0, None
+        svc.retriever = type("R", (), {"with_filter": lambda self, sf: self, "retrieve": lambda self, q: nodes})()
+        return [(c.file_name, c.same_text_in) for c in svc.search("問", diversify=True)]
+    goals = [("gov_moonshot_g8_20261210.pdf", 20261210), ("gov_moonshot_g1_20251128.pdf", 20251128), ("gov_moonshot_g3_20251128.pdf", 20251128)]
+    assert files(*goals) == [(f, []) for f, _ in goals]
+    assert files(("gov_aigl_11_20250328.pdf", 20250328), ("gov_moonshot_g1_20251128.pdf", 20251128), ("gov_aigl_12_20260331.pdf", 20260331)) == [
+        ("gov_aigl_12_20260331.pdf", ["gov_aigl_11_20250328.pdf"]), ("gov_moonshot_g1_20251128.pdf", [])]
+
+    seen: dict = {}
+    with open(Path(__file__).resolve().parents[2] / "recommendations/data/catalog.csv", encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            if (ser := _series_of(r["file_name"])) and r["date_int"]:
+                other = seen.setdefault((ser, r["date_int"]), r["file_name"])
+                assert other == r["file_name"], f"同じ系列 {ser} に同じ日付の文書が 2 本＝版違いではない: {other}・{r['file_name']}"
+    assert len(seen) > 50, len(seen)
+
+
 def test_font_maps_offline():
     """文字の対応表が欠けた PDF に表を差し込む読み方（B65・2026-12-26）を固定する。PDF はその場で作る（収録文書は要らない）。
     ① 表の sha256 と一致する PDF だけに効き、字が戻る。1 バイトでも違えば None（従来の読み方）。原本は書き換えない。
