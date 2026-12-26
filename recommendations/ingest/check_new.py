@@ -5,7 +5,10 @@
 走査し、catalog.csv に**未収録**の文書を数える。PDF/本文の取得は一切しない＝「新着があるか」だけを毎日知るための
 チェック。取込の実行は従来どおり RUNBOOK §5（品質ゲートを通してから）＝本モジュールは検出まで。
 
-出力＝recommendations/data/cache/update_check.json（checked_at・団体別の目次件数/新着数/新着例）。
+catalog に行はあるが取得に失敗したまま（status=error）の文書は、新着とは別に unfetched で数える（B65・2026-12-26＝行があるだけで
+収録済みとみなし、取れなかった新しい文書が二度と出てこなかった）。数えるのは当年と前年の文書だけ＝古いリンク切れを毎回出さない。
+
+出力＝recommendations/data/cache/update_check.json（checked_at・団体別の目次件数/新着数/新着例/取れていない数と例）。
 ダッシュボード（polyarchy_common.ops_dashboard）が新着数と時刻を表示する。
 
 実行（リポジトリ root）：
@@ -31,9 +34,14 @@ CATALOG = ROOT / "recommendations" / "data" / "catalog.csv"
 OUT_PATH = ROOT / "recommendations" / "data" / "cache" / "update_check.json"
 
 
-def catalog_ids() -> set[str]:
+def catalog_ids() -> tuple[set[str], set[str]]:
+    """(catalog にある doc_id, そのうち取得に失敗したままの当年・前年の文書)。"""
     with open(CATALOG, encoding="utf-8") as f:
-        return {r["doc_id"] for r in csv.DictReader(f) if r.get("doc_id")}
+        rows = [r for r in csv.DictReader(f) if r.get("doc_id")]
+    fetched = {r["doc_id"] for r in rows if r.get("status") != "error"}
+    since = str(date.today().year - 1)
+    unfetched = {r["doc_id"] for r in rows if r.get("status") == "error" and (r.get("date") or "")[:4] >= since}
+    return {r["doc_id"] for r in rows}, unfetched - fetched
 
 
 def _known(ids: set[str], bases: list[str]) -> bool:
@@ -60,7 +68,7 @@ def _gov_cands(sources: dict, errors: dict[str, str]) -> list[tuple[list[str], s
 
 
 def check() -> dict:
-    ids = catalog_ids()
+    ids, unfetched = catalog_ids()
     result = {"checked_at": datetime.now().isoformat(timespec="seconds"), "orgs": {}}
     # 目次の取得と解析は collect（requests・bs4）。import が落ちたら全団体を「チェック失敗」として書く（B48・2026-10-30＝箱の
     # ロックから bs4 が外れて落ちたとき、結果のファイルが前のまま残り、ダッシュボードが古い「最終チェック」を出し続けた）。
@@ -72,7 +80,8 @@ def check() -> dict:
         msg = f"import 失敗: {e}"[:200]
         log.warning("新着チェック失敗（全団体）: %s", msg)
         result["import_error"] = msg
-        result["orgs"] = {org: {"total_index": 0, "new": 0, "new_samples": [], "error": msg} for org in ORGS}
+        result["orgs"] = {org: {"total_index": 0, "new": 0, "new_samples": [], "unfetched": 0, "unfetched_samples": [], "error": msg}
+                          for org in ORGS}
         return result
     # 団体ごとに独立に走らせ、1 団体の失敗（サイト改修等）が他を止めないようにする。
     y = date.today().year
@@ -87,7 +96,7 @@ def check() -> dict:
     }
     gov_errors: dict[str, str] = {}
     for org, plan in plans.items():
-        row = {"total_index": 0, "new": 0, "new_samples": [], "error": None}
+        row = {"total_index": 0, "new": 0, "new_samples": [], "unfetched": 0, "unfetched_samples": [], "error": None}
         try:
             cands = plan()
             row["total_index"] = len(cands)
@@ -100,6 +109,10 @@ def check() -> dict:
                     row["new"] += 1
                     if len(row["new_samples"]) < 3:
                         row["new_samples"].append(title[:60])
+                elif _known(unfetched, bases) and not _known(ids - unfetched, bases):
+                    row["unfetched"] += 1
+                    if len(row["unfetched_samples"]) < 3:
+                        row["unfetched_samples"].append(title[:60])
             if org == "gov" and gov_errors:  # 取れた系統の新着は数えたうえで、行は「チェック失敗」にする
                 row["source_errors"] = gov_errors
                 raise RuntimeError("目次が取れない系統: " + "・".join(gov_errors))
@@ -107,7 +120,7 @@ def check() -> dict:
             row["error"] = str(e)[:200]
             log.warning("新着チェック失敗（%s）: %s", org, e)
         result["orgs"][org] = row
-        log.info("新着チェック %s: 目次 %d 件・新着 %d 件%s", org, row["total_index"], row["new"],
+        log.info("新着チェック %s: 目次 %d 件・新着 %d 件・取れていない %d 件%s", org, row["total_index"], row["new"], row["unfetched"],
                  f"（error: {row['error']}）" if row["error"] else "")
     return result
 
@@ -121,7 +134,10 @@ def main(argv=None) -> int:
     OUT_PATH.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     total_new = sum(o["new"] for o in result["orgs"].values())
     errs = [k for k, o in result["orgs"].items() if o["error"]]
+    unfetched = [t for o in result["orgs"].values() for t in o["unfetched_samples"]]
+    n_unfetched = sum(o["unfetched"] for o in result["orgs"].values())
     print(f"新着チェック: 合計 新着 {total_new} 件"
+          + (f"・取れていない {n_unfetched} 件（{'／'.join(unfetched)}）" if n_unfetched else "")
           + (f"・チェック失敗 {','.join(errs)}" if errs else "") + f" → {OUT_PATH}",
           file=sys.stderr)
     if a.json:

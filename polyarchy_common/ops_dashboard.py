@@ -291,6 +291,7 @@ def update_check_summary() -> dict:
         return {"checked_at": _jst(d.get("checked_at", "")),
                 "new_total": sum(o.get("new", 0) for o in orgs.values()),
                 "by_org": {k: o.get("new", 0) for k, o in orgs.items() if o.get("new")},
+                "unfetched": {k: o["unfetched"] for k, o in orgs.items() if o.get("unfetched")},
                 "errors": [k for k, o in orgs.items() if o.get("error")]}
     except Exception:  # noqa: BLE001
         return {}
@@ -453,6 +454,9 @@ def render(generated_at: str, env_name: str) -> str:
     if uc:
         by = "・".join(f"{e(k)} {v}" for k, v in uc["by_org"].items()) or "なし"
         err = f"／チェック失敗：{e('・'.join(uc['errors']))}" if uc["errors"] else ""
+        if uc["unfetched"]:   # catalog に行はあるが取得に失敗したまま＝検索に出ない（B65）
+            err = (f"／取れていない文書 {sum(uc['unfetched'].values())} 件"
+                   f"（{'・'.join(f'{e(k)} {v}' for k, v in uc['unfetched'].items())}＝次の update.sh で取り直す）") + err
         parts.append(f"<p><b>提言の新着チェック</b>（毎日・catalog 未収録の目次件数＝取込は RUNBOOK §5 で）："
                      f"<b>新着 {uc['new_total']} 件</b>（{by}）・最終チェック {e(uc['checked_at'])}{err}</p>")
     sc = stats_changed_summary()

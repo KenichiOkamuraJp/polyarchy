@@ -3453,6 +3453,40 @@ def test_check_new_empty_index_is_failure():
     assert all(r["new"] == 0 for k, r in rows.items() if k != "nissho"), rows
 
 
+def test_check_new_counts_unfetched():
+    """catalog に status=error で残る文書は、収録済みでも新着でもなく「取れていない」と数える（B65・2026-12-26＝宇宙基本計画工程表が
+    文字化けで止まった後、行があるだけで収録済みとみなし、二度と出てこない形だった）。当年・前年の分だけ＝古いリンク切れは数えない。
+    取れた行（別の拡張子・枝番）があれば数えない。ダッシュボードの欄にも出る。通信しない。"""
+    import json
+    import tempfile
+    from datetime import date
+    from pathlib import Path
+    from polyarchy_common import ops_dashboard as od
+    from recommendations.ingest import check_new as c
+    from recommendations.ingest import collect as col
+    d = Path(tempfile.mkdtemp())
+    y = date.today().year
+    rows = [("nissho_1_ok", y, "ok"), ("nissho_1_ng", y, "error"), ("nissho_1_prev", y - 1, "error"), ("nissho_1_old", y - 2, "error"),
+            ("nissho_1_both", y, "error"), ("nissho_1_both_2", y, "ok"), ("nissho_1_ocr", y, "needs_ocr")]
+    (d / "catalog.csv").write_text("doc_id,date,status\n" + "".join(f"{i},{yr}-01-01,{s}\n" for i, yr, s in rows), encoding="utf-8")
+    def down(url):
+        raise RuntimeError("通信しない")
+    keep = (c.CATALOG, col._get, col.nissho_index, od.UPDATE_CHECK_PATH)
+    try:
+        c.CATALOG = d / "catalog.csv"
+        col._get = down
+        col.nissho_index = lambda: [{"year": 1, "stem": s, "title": s} for s in ("ok", "ng", "prev", "old", "both", "ocr", "brandnew")]
+        out = c.check()
+        row = out["orgs"]["nissho"]
+        assert (row["new"], row["new_samples"]) == (1, ["brandnew"]), row
+        assert (row["unfetched"], row["unfetched_samples"]) == (2, ["ng", "prev"]), row
+        od.UPDATE_CHECK_PATH = d / "update_check.json"
+        od.UPDATE_CHECK_PATH.write_text(json.dumps(out), encoding="utf-8")
+        assert od.update_check_summary()["unfetched"] == {"nissho": 2}
+    finally:
+        c.CATALOG, col._get, col.nissho_index, od.UPDATE_CHECK_PATH = keep
+
+
 def test_font_maps_offline():
     """文字の対応表が欠けた PDF に表を差し込む読み方（B65・2026-12-26）を固定する。PDF はその場で作る（収録文書は要らない）。
     ① 表の sha256 と一致する PDF だけに効き、字が戻る。1 バイトでも違えば None（従来の読み方）。原本は書き換えない。
@@ -4184,11 +4218,11 @@ exit 0
 '''
     path = _fake_bin(d, {"python": fake_py, "curl": "exit 0\n", "git": "exit 0\n"})
 
-    def run(new, pending, untagged, keys="ok"):
+    def run(new, pending, untagged, keys="ok", unfetched=0):
         if log.exists():
             log.unlink()
         env = dict(os.environ, PATH=path, FAKE_PENDING=str(pending), FAKE_UNTAGGED=str(untagged), FAKE_KEYS=keys,
-                   FAKE_UC=json.dumps({"orgs": {"keidanren": {"new": new, "error": None}}}))
+                   FAKE_UC=json.dumps({"orgs": {"keidanren": {"new": new, "unfetched": unfetched, "error": None}}}))
         r = subprocess.run(["bash", str(t / "deploy/scripts/update.sh"), "staging", "--no-release"],
                            env=env, capture_output=True, text=True)
         lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
@@ -4209,6 +4243,12 @@ exit 0
     assert r2.returncode != 0 and not any(did2.values()), (did2, r2.stdout, r2.stderr)
     r, did = run(new=1, pending=0, untagged=0)                  # 普段の形＝②③④
     assert r.returncode == 0 and all(did.values()), (did, r.stdout, r.stderr)
+    r, did = run(new=0, pending=1, untagged=1, unfetched=1)     # 取れていない文書を取り直して取れた（B65）＝②③④
+    assert r.returncode == 0 and all(did.values()), (did, r.stdout, r.stderr)
+    r, did = run(new=0, pending=0, untagged=0, unfetched=1)     # 取り直しても取れない＝②だけで終わる（配布へ進まない）
+    assert r.returncode == 0 and did == {"collect": True, "ingest": False, "tag": False}, (did, r.stdout, r.stderr)
+    r, did = run(new=1, pending=0, untagged=0, unfetched=1)     # 新着もある団体を 2 度集めない
+    assert sum("ingest.collect" in x for x in log.read_text(encoding="utf-8").splitlines()) == 1, r.stdout
 
 
 def test_s3_buckets_deny_insecure_transport():

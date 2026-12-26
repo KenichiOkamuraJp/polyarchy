@@ -6,7 +6,9 @@
 #
 # 工程（新着検出 → 新着のある団体だけ収集 → 増分取込 → 追い判定 → release.sh）:
 #   ① check_new（読み取り専用）＝新着 0 で、前回の残り（③の取込の残り・④の未判定）も 0 なら何もせず終了
-#   ② collect --skip-existing（新着のある団体のみ。keidanren は今年＋昨年を対象）
+#      取れていない文書（catalog に status=error で残る当年・前年の分）があれば、その団体も②で取り直す（B65・2026-12-26）
+#   ② collect --skip-existing（新着か取れていない文書のある団体のみ。keidanren は今年＋昨年を対象）
+#      新着が無く、取り直しても取れなければ、残りの確認をして終わる（中身の変わらない配布をしない）
 #   ③ qdrant_ingest ingest（doc 単位増分・冪等。ローカル qdrant-dev 起動が前提。本文の区切り〔semantic 境界検出〕に
 #      OpenAI API を使用＝recommendations/.env に OPENAI_API_KEY）
 #   ④ policy_tagger（分野タグ・文書性格の追い判定＝Anthropic API を使用。recommendations/.env に ANTHROPIC_API_KEY）
@@ -46,19 +48,29 @@ orgs = [k for k, v in d['orgs'].items() if v.get('new', 0) > 0]
 errs = [k for k, v in d['orgs'].items() if v.get('error')]
 print(' '.join(orgs))
 import sys; print(' '.join(errs), file=sys.stderr)")"
-RESUME=0
-if [[ -z "$NEW_ORGS" ]]; then
-  # 前回の残り＝②の後に③④で止まった分（catalog には行があるので新着チェックには出ない）
-  count_of() { local n; n="$("$@" | tail -1)"; [[ "$n" =~ ^[0-9]+$ ]] || fail "残りの数を取れない（$*）: ${n}"; echo "$n"; }
+RETRY_ORGS="$(python3 -c "
+import json
+d = json.load(open('$UC'))
+print(' '.join(k for k, v in d['orgs'].items() if v.get('unfetched', 0) > 0 and not v.get('new', 0)))")"
+count_of() { local n; n="$("$@" | tail -1)"; [[ "$n" =~ ^[0-9]+$ ]] || fail "残りの数を取れない（$*）: ${n}"; echo "$n"; }
+count_pending() {   # 取込の残り・分野タグの未判定
   PEND_INGEST="$(count_of env COLLECTION_NAME=policy_claims_v7 python -m recommendations.ingest.qdrant_ingest ingest --count)"
   PEND_TAG="$(count_of env COLLECTION_NAME=policy_claims_v7 python -m recommendations.ingest.policy_tagger --count)"
+}
+RESUME=0
+if [[ -n "$RETRY_ORGS" ]]; then
+  echo "   取れていない文書のある団体（取り直す）: $RETRY_ORGS"
+fi
+if [[ -z "$NEW_ORGS" && -z "$RETRY_ORGS" ]]; then
+  # 前回の残り＝②の後に③④で止まった分（catalog には行があるので新着チェックには出ない）
+  count_pending
   if [[ "$PEND_INGEST" == 0 && "$PEND_TAG" == 0 ]]; then
     echo "✅ 新着なし＝何もしません（チェック失敗団体があれば stderr 参照）"
     exit 0
   fi
   echo "   新着は 0 だが前回の残りがある（取込の残り ${PEND_INGEST} 件・分野タグの未判定 ${PEND_TAG} 件）＝②を飛ばして③から続ける"
   RESUME=1
-else
+elif [[ -n "$NEW_ORGS" ]]; then
   echo "   新着のある団体: $NEW_ORGS"
 fi
 
@@ -75,13 +87,20 @@ PYEOF
 if [[ "$RESUME" == 0 ]]; then
   say "② 収集（--skip-existing＝既存は再取得しない）"
   YEAR="$(date +%Y)"
-  for org in $NEW_ORGS; do
+  for org in $NEW_ORGS $RETRY_ORGS; do
     if [[ "$org" == "keidanren" ]]; then
       python -m recommendations.ingest.collect keidanren --years "$YEAR" "$((YEAR-1))" --skip-existing
     else
       python -m recommendations.ingest.collect "$org" --skip-existing
     fi
   done
+  if [[ -z "$NEW_ORGS" ]]; then
+    count_pending
+    if [[ "$PEND_INGEST" == 0 && "$PEND_TAG" == 0 ]]; then
+      echo "✅ 新着なし・取り直しても取れなかった（${RETRY_ORGS}＝理由は上の収集の出力）＝取り込むものが無いので終わります"
+      exit 0
+    fi
+  fi
 fi
 
 say "③ 増分取込（doc 単位・冪等）"
