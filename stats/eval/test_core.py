@@ -301,7 +301,7 @@ def main() -> int:
         def _z(m, k, fy):
             return _v(f"mof.zaimu_shorui.{m}.{k}.fy", f"FY{fy}")
         bad = []
-        for k, yrs in (("national", range(2017, 2024)), ("consolidated", range(2019, 2025))):
+        for k, yrs in (("national", range(2017, 2025)), ("consolidated", range(2019, 2025))):
             for y in yrs:
                 a_, l_, n_ = _z("assets_total", k, y), _z("liabilities_total", k, y), _z("net_assets", k, y)
                 if None in (a_, l_, n_) or abs(a_ - l_ - n_) > 2:
@@ -316,8 +316,12 @@ def main() -> int:
                 if y > yrs[0] and _z("nw_opening", k, y) != _z("nw_closing", k, y - 1):
                     bad.append(f"期首/{k}/{y}")
         chk(not bad, f"第12弾 国の財務書類：資産＝負債＋資産・負債差額／増減計算書の式・期末＝BS／業務費用＝増減計算書のⅡ／期首＝前期末（±2）{bad[:4]}")
-        chk(_z("net_assets", "national", 2024) is None and _z("net_assets", "consolidated", 2024) is not None,
-            "第12弾 国の財務書類：FY2024 の一般会計・特別会計（暗号化された Excel）は未収録のまま＝連結で埋めていない")
+        # FY2024 の一般会計・特別会計は 2026-12-26 の取込から（それまでの Excel は暗号化＝未収録）。連結・翌年版の前年度列で埋めず、自分の年版の本年度列から採る
+        rec = _vs.lookup("mof.zaimu_shorui.net_assets.national.fy", "FY2024", "JP")
+        acc = rec.accessor if rec else {}
+        chk(acc.get("file") == "fy2024/national/fy2024gassan.xlsx" and acc.get("col") == "本会計年度"
+            and _z("net_assets", "national", 2024) != _z("net_assets", "consolidated", 2024),
+            f"第12弾 国の財務書類：FY2024 の一般会計・特別会計は FY2024 版の本会計年度列＝連結で埋めていない（{acc.get('file')}・{acc.get('col')}）")
     # 第 12 弾 第 1 便（2026-10-02）：公的企業の BS・一般政府の部門別（付表 3・付表 6）
     if need("cao.sna_sector_bs.net_worth.nfc_public.a"):
         bad = [f"{slug}/{y}" for slug in ("nfc_public", "fin_public") for y in ("2024", "2010", "1994")
