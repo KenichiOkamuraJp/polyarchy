@@ -3453,6 +3453,67 @@ def test_check_new_empty_index_is_failure():
     assert all(r["new"] == 0 for k, r in rows.items() if k != "nissho"), rows
 
 
+def test_font_maps_offline():
+    """文字の対応表が欠けた PDF に表を差し込む読み方（B65・2026-12-26）を固定する。PDF はその場で作る（収録文書は要らない）。
+    ① 表の sha256 と一致する PDF だけに効き、字が戻る。1 バイトでも違えば None（従来の読み方）。原本は書き換えない。
+    ② 表に無い字形が 1 つでもあれば止まる（MuPDF は字形の番号を文字として返す＝黙って別の字になる）。
+    ③ 置いてある表＝1 文書 1 つ・読めない印や制御文字・私用領域の字が無い。
+    ④ 取込のリーダと表紙の照合がこの読み方を通る。"""
+    import hashlib
+    import inspect
+    import json
+    import tempfile
+    import unicodedata
+    from pathlib import Path
+    import pymupdf
+    from recommendations.ingest import collect, font_maps, ingest
+    d = Path(tempfile.mkdtemp())
+    text = "令和8年12月25日"
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_font(fontname="F0", fontbuffer=pymupdf.Font("cjk").buffer)
+    page.insert_text((50, 100), text, fontname="F0")
+    xref = page.get_fonts()[0][0]
+    glyphs = {g: chr(u) for s in page.get_texttrace() for u, g, *_ in s["chars"]}
+    name = doc.xref_get_key(xref, "BaseFont")[1].lstrip("/")
+    doc.xref_set_key(xref, "ToUnicode", "null")
+    pdf = d / "x.pdf"
+    doc.save(pdf)
+    raw = pdf.read_bytes()
+    with pymupdf.open(pdf) as broken:
+        assert text not in broken[0].get_text()                                   # 対照＝表が無ければ化ける
+
+    def maps(folder, chars):
+        (d / folder).mkdir()
+        (d / folder / "x.json").write_text(json.dumps(
+            {"sha256": hashlib.sha256(raw).hexdigest(), "fonts": {name: chars}}), encoding="utf-8")
+        return d / folder
+    good = maps("good", glyphs)
+    with pymupdf.open("pdf", font_maps.mapped_pdf(pdf, good)) as fixed:
+        assert fixed[0].get_text().strip() == text                                # ①
+    assert pdf.read_bytes() == raw
+    (d / "y.pdf").write_bytes(raw + b"\n")
+    assert font_maps.mapped_pdf(d / "y.pdf", good) is None
+    try:
+        font_maps.mapped_pdf(pdf, maps("short", dict(list(glyphs.items())[1:])))   # ②
+    except ValueError as e:
+        assert "対応表に無い字形" in str(e), e
+    else:
+        raise AssertionError("表に無い字形があるのに止まらない")
+
+    files = sorted(font_maps.MAP_DIR.glob("*.json"))                               # ③
+    assert files and len(font_maps._tables(font_maps.MAP_DIR)) == len(files)
+    for f in files:
+        t = json.loads(f.read_text(encoding="utf-8"))
+        assert t["file_name"] == f.stem + ".pdf" and len(t["sha256"]) == 64, f.name
+        bad = {(n, g, c) for n, m in t["fonts"].items() for g, c in m.items()
+               if not c or any(unicodedata.category(x) in ("Cc", "Co", "Cn", "Cs") or x in "\ufffd〓" for x in c)}
+        assert not bad, (f.name, sorted(bad)[:5])
+        assert all(g in t["fonts"][n] for n, gs in t["by_eye"].items() for g in gs), f.name
+    assert "open_pdf(pdf_path)" in inspect.getsource(collect._cover_date_ok)      # ④
+    assert "pdf_reader()" in inspect.getsource(ingest.load_documents)
+
+
 def test_gov_science_sources_offline():
     """科学技術・イノベーションの決定文書の系統（2026-11-14）の、通信しない部分を固定する。
     ① 経済産業省の報告のページ（イノベーション小委員会）から本文 PDF だけを拾う。年版で書き方が違う（2026 年版は「…中間

@@ -7,12 +7,14 @@
 """
 import csv
 import sys
+import tempfile
 from pathlib import Path
 
 from llama_index.core import SimpleDirectoryReader
 from llama_index.readers.file import PyMuPDFReader
 
 from recommendations.core.config import DATA_DIR, PDF_DIR
+from recommendations.ingest.font_maps import mapped_pdf
 
 # カタログ（PDF↔メタデータ対応表）。Phase4_収集_メタデータ設計.md §2.2 準拠。
 CATALOG = DATA_DIR / "catalog.csv"
@@ -54,6 +56,27 @@ def classify_layer(meta: dict) -> str:
     return "公開" if _has_provenance(meta) else "機密"
 
 
+def pdf_reader():
+    """取込の PDF リーダ。表の無い PDF は PyMuPDFReader そのまま。
+    font_maps に置かない＝あちらは箱の入口（新着の確認→collect）から辿られ、箱にこのリーダの依存は無い。"""
+
+    class FontMapPDFReader(PyMuPDFReader):
+        def load_data(self, file_path, *args, **kwargs):
+            data = mapped_pdf(Path(file_path))
+            if data is None:
+                return super().load_data(file_path, *args, **kwargs)
+            with tempfile.TemporaryDirectory() as d:
+                tmp = Path(d) / Path(file_path).name
+                tmp.write_bytes(data)
+                docs = super().load_data(tmp, *args, **kwargs)
+            for doc in docs:   # 出所は一時ファイルではなく原本
+                if "file_path" in doc.metadata:
+                    doc.metadata["file_path"] = str(file_path)
+            return docs
+
+    return FontMapPDFReader()
+
+
 def load_documents(input_files=None):
     """PDF_DIR 配下のPDFをページ単位のドキュメントとして読み込み、カタログのメタデータを付与する。
 
@@ -84,12 +107,12 @@ def load_documents(input_files=None):
         return meta
 
     print("文書を読み込み中...")
-    # .pdf は PyMuPDF、.txt は既定リーダ（HTML本文抽出済みテキスト＝判断B の主機構）。
+    # .pdf は PyMuPDF（文字の対応表が欠けた PDF だけ、確かめ済みの表を差し込む＝font_maps）、.txt は既定リーダ（HTML本文抽出済みテキスト＝判断B の主機構）。
     source = (dict(input_dir=str(PDF_DIR), required_exts=[".pdf", ".txt"], recursive=True)
               if input_files is None else dict(input_files=[str(p) for p in input_files]))
     documents = SimpleDirectoryReader(
         **source,
-        file_extractor={".pdf": PyMuPDFReader()},
+        file_extractor={".pdf": pdf_reader()},
         file_metadata=file_metadata,
     ).load_data()
 

@@ -1212,8 +1212,8 @@ def _cover_dates(text: str) -> list[str]:
 
 def _cover_date_ok(pdf_path: Path, iso: str) -> str | None:
     """PDF の 1 頁目に決定日 iso があり、それより後の日付が無いか。問題があれば理由（無ければ None）。"""
-    import fitz  # PyMuPDF（取込側と同じ抽出器）
-    with fitz.open(pdf_path) as doc:
+    from recommendations.ingest.font_maps import open_pdf  # 取込側と同じ読み方（対応表の欠けた PDF には表を差し込む）
+    with open_pdf(pdf_path) as doc:
         text = re.sub(r"\s+", "", unicodedata.normalize("NFKC", doc[0].get_text()))
     return _dates_problem(_cover_dates(text), iso)
 
