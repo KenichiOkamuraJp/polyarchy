@@ -50,7 +50,7 @@ cp .env.example .env
 
 公開ツール：
 - `search_policy_docs(query, orgs?, since?, until?, field?, top_k?, diversify?)` … 本番検索
-  （hybrid＋比較型マルチクエリ＋リランカー）でランク済チャンク＋メタを JSON で返す
+  （hybrid＋比較型マルチクエリ＋リランカー〔本文の前に題名と発行日を付けて採点〕）でランク済チャンク＋メタを JSON で返す
   （top_k 既定 5・上限 20＝バッチ2 段2〔2026-08-28〕で 5→20 に緩和）。
 - `sweep_policy_docs(query, mode?, orgs?, per_org?, since?, until?, field?)` … 団体横断の
   多段検索（`core/multistage.py` の決定論実装をバッチ2 段2 でツールに昇格）。網羅

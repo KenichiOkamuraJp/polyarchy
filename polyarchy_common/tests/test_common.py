@@ -3487,6 +3487,27 @@ def test_check_new_counts_unfetched():
         c.CATALOG, col._get, col.nissho_index, od.UPDATE_CHECK_PATH = keep
 
 
+def test_reranker_sees_title_and_date():
+    """政策主張DB のリランカーは、本文の前に「題名（発行日）」を付けた文面を採点する（B66・2026-12-26）。
+    ① 渡る文面の形・題名や発行日が無いとき ② 採点の順に並ぶ ③ 返す本文には付かない（利用者に返す抜粋は原文のまま）。"""
+    from llama_index.core.schema import NodeWithScore, QueryBundle, TextNode
+    from recommendations.core import rerankers
+    assert rerankers.rerank_passage("本文", {"title": "題", "date": "2025-12-23"}) == "題（2025-12-23）\n本文"
+    assert rerankers.rerank_passage("本文", {"title": "題", "date": ""}) == "題\n本文"
+    assert rerankers.rerank_passage("本文", {"title": None}) == "本文"
+    seen = []
+
+    def fake(query, passages):
+        seen.extend(passages)
+        return [1.0 if "令和7年度" in p else 0.0 for p in passages]
+    nodes = [NodeWithScore(node=TextNode(text="同じ本文", metadata={"title": t, "date": d}), score=0.5)
+             for t, d in (("建議（令和8年度）", "2025-12-02"), ("建議（令和7年度）", "2024-11-29"))]
+    out = rerankers._make_postprocessor_cls()(fake, top_n=2).postprocess_nodes(nodes, query_bundle=QueryBundle("問"))
+    assert seen == ["建議（令和8年度）（2025-12-02）\n同じ本文", "建議（令和7年度）（2024-11-29）\n同じ本文"], seen
+    assert [n.node.metadata["date"] for n in out] == ["2024-11-29", "2025-12-02"]
+    assert all(n.node.get_content() == "同じ本文" for n in out)
+
+
 def test_font_maps_offline():
     """文字の対応表が欠けた PDF に表を差し込む読み方（B65・2026-12-26）を固定する。PDF はその場で作る（収録文書は要らない）。
     ① 表の sha256 と一致する PDF だけに効き、字が戻る。1 バイトでも違えば None（従来の読み方）。原本は書き換えない。

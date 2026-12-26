@@ -18,6 +18,18 @@ CrossEncoder は初回のみモデルを DL しローカルにキャッシュす
 from polyarchy_retrieval.models import RERANKERS  # モデルの登録は共有ライブラリの 1 箇所
 
 
+def rerank_passage(text: str, meta: dict) -> str:
+    """リランカーに渡す文面＝「題名（発行日）」の行＋本文（B66・2026-12-26）。
+
+    年度・回・号数だけが違う文書は本文がよく似る。本文だけを渡すと、問に「令和7年度」とあっても見分ける材料が無く、
+    別の年度の文書が上に来る。題名・発行日が無い文書は、あるものだけを付ける（推定しない）。
+    変わるのは並べ替えの採点だけ＝索引・候補の取り方・利用者に返す本文は変わらない。
+    """
+    title, date = (meta.get("title") or "").strip(), (meta.get("date") or "").strip()
+    head = title + (f"（{date}）" if date else "")
+    return f"{head}\n{text}" if head else text
+
+
 # ---------------------------------------------------------------------------
 # 本番組み込み用：llama-index の node_postprocessor 実装
 # ---------------------------------------------------------------------------
@@ -55,7 +67,7 @@ def _make_postprocessor_cls():
         ) -> "List[NodeWithScore]":
             if not nodes or query_bundle is None:
                 return nodes[: self.top_n]
-            passages = [n.node.get_content() for n in nodes]
+            passages = [rerank_passage(n.node.get_content(), n.node.metadata) for n in nodes]
             scores = self._rerank(query_bundle.query_str, passages)
             for n, s in zip(nodes, scores):
                 n.score = float(s)  # クロスエンコーダのスコアで上書き
